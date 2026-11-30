@@ -115,5 +115,9 @@ jobs:
         run: dotnet tool install -g dotnet-stryker
 
       - name: Run mutation test
-        # Only mutants in changed files or covered by changed tests are tested
-        run: dotnet stryker --mutation-level Complete --break-at ${{ env.MUTATION_THRESHOLD }} --since:origin/${{ github.base_ref }}
+        # Only mutants in changed files or covered by changed tests are tested.
+        # Test results left in the test project by the Test step would count as
+        # changed files and force a full run, so they are removed first.
+        run: |
+          find . -type d -name TestResults -prune -exec rm -rf {} +
+          dotnet stryker --mutation-level Complete --break-at ${{ env.MUTATION_THRESHOLD }} --since:origin/${{ github.base_ref }}
