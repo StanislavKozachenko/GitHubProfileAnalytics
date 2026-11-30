@@ -43,8 +43,44 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `Jwt:Issuer` | JWT issuer claim |
 | `Jwt:Audience` | JWT audience claim |
 | `GitHub:Token` | GitHub personal access token |
+| `ProfileCache:TtlHours` | How long a fetched profile is served from the database cache (optional, default `1`) |
+| `AnalyticsCache:TtlHours` | How long computed analytics are served from the database cache (optional, default `1`) |
+| `ComparisonCache:TtlHours` | How long a comparison result is kept in memory (optional, default `1`) |
 
 In production set these as environment variables using `__` as separator (e.g. `ConnectionStrings__DefaultConnection`).
+
+## API
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/auth/register` | Create an account, returns an access/refresh token pair (`409` if the email is taken) |
+| `POST` | `/api/auth/login` | Exchange email and password for a token pair |
+| `POST` | `/api/auth/refresh` | Exchange a refresh token for a new token pair |
+| `GET` | `/api/github/{username}` | GitHub profile of a user |
+| `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first |
+| `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
+| `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph |
+
+All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once.
+
+```bash
+# Register and get tokens
+curl -X POST http://localhost:5270/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user@example.com", "password": "<password>"}'
+
+# Query analytics
+curl http://localhost:5270/api/analytics/octocat \
+  -H "Authorization: Bearer <accessToken>"
+```
+
+Errors are returned as [problem details](https://www.rfc-editor.org/rfc/rfc9457). GitHub-related failures map to:
+
+| Status | Meaning |
+|--------|---------|
+| `404` | GitHub user does not exist |
+| `502` | GitHub API returned an unexpected error (e.g. the configured token was rejected) |
+| `503` | GitHub API rate limit is exhausted; `Retry-After` is set when GitHub reports the reset time |
 
 ## Tests
 
