@@ -1,4 +1,6 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Net.Http.Headers;
 using Octokit;
 
 namespace GitHubProfileAnalytics.Exceptions;
@@ -15,15 +17,45 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
         httpContext.Response.StatusCode = exception switch
         {
             NotFoundException => StatusCodes.Status404NotFound,
+            RateLimitExceededException
+            or SecondaryRateLimitExceededException
+            or AbuseException => StatusCodes.Status503ServiceUnavailable,
+            ApiException => StatusCodes.Status502BadGateway,
             _ => StatusCodes.Status500InternalServerError,
         };
+
+        TimeSpan? retryAfter = exception switch
+        {
+            RateLimitExceededException rateLimit => rateLimit.GetRetryAfterTimeSpan(),
+            AbuseException { RetryAfterSeconds: int seconds } => TimeSpan.FromSeconds(
+                seconds
+            ),
+            _ => null,
+        };
+
+        if (retryAfter is TimeSpan delay)
+        {
+            httpContext.Response.Headers[HeaderNames.RetryAfter] = (
+                (long)Math.Ceiling(delay.TotalSeconds)
+            ).ToString(CultureInfo.InvariantCulture);
+        }
 
         return await problemDetailsService.TryWriteAsync(
             new ProblemDetailsContext
             {
                 HttpContext = httpContext,
                 Exception = exception,
-                ProblemDetails = { Status = httpContext.Response.StatusCode },
+                ProblemDetails =
+                {
+                    Status = httpContext.Response.StatusCode,
+                    Detail = httpContext.Response.StatusCode switch
+                    {
+                        StatusCodes.Status503ServiceUnavailable =>
+                            "GitHub API rate limit exceeded. Try again later.",
+                        StatusCodes.Status502BadGateway => "GitHub API request failed.",
+                        _ => null,
+                    },
+                },
             }
         );
     }
