@@ -20,7 +20,8 @@ public class ComparisonService(
         string username2
     )
     {
-        string cacheKey = $"comparison:{username1}:{username2}";
+        string cacheKey =
+            $"comparison:{username1.ToLowerInvariant()}:{username2.ToLowerInvariant()}";
         if (cache.TryGetValue(cacheKey, out ProfileComparisonDto? cached))
         {
             return cached!;

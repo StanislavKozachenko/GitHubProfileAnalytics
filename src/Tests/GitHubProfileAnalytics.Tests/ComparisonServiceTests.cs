@@ -148,4 +148,24 @@ public sealed class ComparisonServiceTests
 
         Assert.Equal("user2", result.Winner);
     }
+
+    [Fact]
+    public async Task ReusesCachedResultWhenUsernamesDifferOnlyByCase()
+    {
+        IAnalyticsCacheService analyticsCache = Substitute.For<IAnalyticsCacheService>();
+        _ = analyticsCache
+            .GetAnalyticsAsync(Arg.Any<string>())
+            .Returns(CreateAnalytics(totalStars: 100));
+        var sut = new ComparisonService(
+            analyticsCache,
+            new MemoryCache(new MemoryCacheOptions()),
+            new ConfigurationBuilder().Build()
+        );
+
+        ProfileComparisonDto first = await sut.CompareAsync("User1", "User2");
+        ProfileComparisonDto second = await sut.CompareAsync("user1", "USER2");
+
+        Assert.Same(first, second);
+        _ = await analyticsCache.Received(2).GetAnalyticsAsync(Arg.Any<string>());
+    }
 }

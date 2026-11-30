@@ -283,4 +283,26 @@ public sealed class ProfileCacheServiceTests(DatabaseFixture fixture) : IAsyncLi
         Assert.Equal("Cached", result.Name);
         _ = await gitHubService.DidNotReceive().GetProfileAsync(Arg.Any<string>());
     }
+
+    [Fact]
+    public async Task ReturnsCachedProfileWhenUsernameDiffersOnlyByCase()
+    {
+        AppDbContext db = CreateDbContext();
+        IGitHubService gitHubService = Substitute.For<IGitHubService>();
+        IConfiguration config = CreateConfiguration();
+
+        _ = gitHubService
+            .GetProfileAsync("TestUser")
+            .Returns(ProfileDto(login: "TestUser"));
+
+        var sut = new ProfileCacheService(db, gitHubService, config);
+
+        _ = await sut.GetProfileAsync("TestUser");
+        GitHubProfileDto result = await sut.GetProfileAsync("testuser");
+
+        Assert.Equal("TestUser", result.Login);
+        ProfileCache entry = db.ProfileCaches.Single();
+        Assert.Equal("testuser", entry.GitHubUserName);
+        _ = await gitHubService.Received(1).GetProfileAsync(Arg.Any<string>());
+    }
 }
