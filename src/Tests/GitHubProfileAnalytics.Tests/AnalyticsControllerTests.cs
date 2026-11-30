@@ -184,4 +184,55 @@ public sealed class AnalyticsControllerTests(DatabaseFixture fixture) : IAsyncLi
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task GetAnalyticsWhenGitHubRateLimitExceededReturns503()
+    {
+        IAnalyticsCacheService analyticsCacheService =
+            Substitute.For<IAnalyticsCacheService>();
+        IResponse rateLimitResponse = Substitute.For<IResponse>();
+        _ = rateLimitResponse.StatusCode.Returns(HttpStatusCode.Forbidden);
+        _ = rateLimitResponse.ApiInfo.Returns(
+            new ApiInfo(
+                new Dictionary<string, Uri>(),
+                [],
+                [],
+                string.Empty,
+                new RateLimit(
+                    5000,
+                    0,
+                    DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds()
+                )
+            )
+        );
+        var rateLimitExceeded = new RateLimitExceededException(rateLimitResponse);
+
+        HttpClient client = _factory
+            .WithWebHostBuilder(builder =>
+                builder.ConfigureServices(services =>
+                {
+                    ServiceDescriptor? cacheDescriptor = services.SingleOrDefault(d =>
+                        d.ServiceType == typeof(IAnalyticsCacheService)
+                    );
+                    _ = services.Remove(cacheDescriptor!);
+
+                    _ = analyticsCacheService
+                        .GetAnalyticsAsync(Arg.Any<string>())
+                        .Throws(rateLimitExceeded);
+                    _ = services.AddSingleton(analyticsCacheService);
+                })
+            )
+            .CreateClient();
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            GenerateToken()
+        );
+
+        HttpResponseMessage response = await client.GetAsync("/api/analytics/someuser");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        TimeSpan retryAfter = Assert.NotNull(response.Headers.RetryAfter?.Delta);
+        Assert.InRange(retryAfter.TotalSeconds, 1, 600);
+    }
 }
