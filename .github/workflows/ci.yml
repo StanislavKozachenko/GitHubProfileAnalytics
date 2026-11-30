@@ -9,8 +9,40 @@ env:
   COVERAGE_THRESHOLD: 0
   MUTATION_THRESHOLD: 0
 
+# A newer push to the same pull request supersedes the run in progress
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Detect changes that affect build or tests
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Files that cannot change the outcome of build, style checks or tests
+          IGNORED='(\.md$|^LICENSE$|^\.gitignore$|^\.gitattributes$|^docker-compose\.yml$|^\.github/dependabot\.yml$|^\.github/workflows/release\.yml$)'
+          FILES=$(gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename')
+          echo "$FILES"
+          if [ -z "$FILES" ] || echo "$FILES" | grep -qvE "$IGNORED"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # "build" is a required status check. A job skipped by "if" is reported as
+  # passed, so pull requests without relevant changes are not blocked. The job
+  # is skipped only on an explicit "false": if change detection fails, it runs.
   build:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
