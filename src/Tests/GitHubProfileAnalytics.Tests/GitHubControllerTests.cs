@@ -378,4 +378,26 @@ public sealed class GitHubControllerTests(DatabaseFixture fixture) : IAsyncLifet
         Assert.True(await db.SearchHistories.AnyAsync(h => h.GitHubUserName == "user1"));
         Assert.True(await db.SearchHistories.AnyAsync(h => h.GitHubUserName == "user2"));
     }
+
+    [Fact]
+    public async Task CompareTrimsWhitespaceAroundUsernames()
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            GenerateToken()
+        );
+
+        HttpResponseMessage response = await client.GetAsync(
+            "/api/github/compare?users=user1,%20user2%20"
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        IComparisonService comparisonService =
+            _factory.Services.GetRequiredService<IComparisonService>();
+        _ = await comparisonService.Received(1).CompareAsync("user1", "user2");
+        using IServiceScope scope = _factory.Services.CreateScope();
+        AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.True(await db.SearchHistories.AnyAsync(h => h.GitHubUserName == "user2"));
+    }
 }

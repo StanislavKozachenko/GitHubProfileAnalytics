@@ -15,13 +15,15 @@ public class ProfileCacheService(
 {
     public async Task<GitHubProfileDto> GetProfileAsync(string username)
     {
+        // GitHub logins are case-insensitive, so the cache key is normalized.
+        string cacheKey = username.ToLowerInvariant();
         DateTimeOffset threshold = CacheHelper.GetThreshold(
             configuration,
             "ProfileCache:TtlHours"
         );
 
         ProfileCache? cached = await context.ProfileCaches.FirstOrDefaultAsync(p =>
-            p.GitHubUserName == username && p.CachedAt >= threshold
+            p.GitHubUserName == cacheKey && p.CachedAt >= threshold
         );
 
         if (cached is not null)
@@ -35,7 +37,7 @@ public class ProfileCacheService(
         GitHubProfileDto profile = await gitHubService.GetProfileAsync(username);
 
         ProfileCache? entry = await context.ProfileCaches.FirstOrDefaultAsync(p =>
-            p.GitHubUserName == username
+            p.GitHubUserName == cacheKey
         );
 
         if (entry is not null)
@@ -46,7 +48,7 @@ public class ProfileCacheService(
         _ = context.ProfileCaches.Add(
             new ProfileCache(
                 Guid.NewGuid(),
-                username,
+                cacheKey,
                 JsonSerializer.Serialize(profile),
                 DateTimeOffset.UtcNow
             )
