@@ -226,4 +226,23 @@ public sealed class AnalyticsCacheServiceTests(DatabaseFixture fixture) : IAsync
 
         _ = await analyticsService.DidNotReceive().GetAnalyticsAsync(Arg.Any<string>());
     }
+
+    [Fact]
+    public async Task ReturnsCachedAnalyticsWhenUsernameDiffersOnlyByCase()
+    {
+        AppDbContext db = CreateDbContext();
+        IAnalyticsService analyticsService = Substitute.For<IAnalyticsService>();
+        IConfiguration config = CreateConfiguration();
+
+        _ = analyticsService.GetAnalyticsAsync("TestUser").Returns(EmptyAnalyticsDto());
+
+        var sut = new AnalyticsCacheService(db, analyticsService, config);
+
+        _ = await sut.GetAnalyticsAsync("TestUser");
+        _ = await sut.GetAnalyticsAsync("testuser");
+
+        AnalyticsCache entry = db.AnalyticsCaches.Single();
+        Assert.Equal("testuser", entry.GitHubUserName);
+        _ = await analyticsService.Received(1).GetAnalyticsAsync(Arg.Any<string>());
+    }
 }

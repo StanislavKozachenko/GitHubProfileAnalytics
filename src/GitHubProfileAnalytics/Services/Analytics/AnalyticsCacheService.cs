@@ -15,13 +15,15 @@ public class AnalyticsCacheService(
 {
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
+        // GitHub logins are case-insensitive, so the cache key is normalized.
+        string cacheKey = username.ToLowerInvariant();
         DateTimeOffset threshold = CacheHelper.GetThreshold(
             configuration,
             "AnalyticsCache:TtlHours"
         );
 
         AnalyticsCache? cached = await context.AnalyticsCaches.FirstOrDefaultAsync(p =>
-            p.GitHubUserName == username && p.CachedAt >= threshold
+            p.GitHubUserName == cacheKey && p.CachedAt >= threshold
         );
 
         if (cached is not null)
@@ -37,7 +39,7 @@ public class AnalyticsCacheService(
         );
 
         AnalyticsCache? entry = await context.AnalyticsCaches.FirstOrDefaultAsync(p =>
-            p.GitHubUserName == username
+            p.GitHubUserName == cacheKey
         );
 
         if (entry is not null)
@@ -48,7 +50,7 @@ public class AnalyticsCacheService(
         _ = context.AnalyticsCaches.Add(
             new AnalyticsCache(
                 Guid.NewGuid(),
-                username,
+                cacheKey,
                 JsonSerializer.Serialize(profileAnalytics),
                 DateTimeOffset.UtcNow
             )
