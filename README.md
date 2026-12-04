@@ -89,3 +89,16 @@ dotnet test
 ```
 
 Integration tests use [Testcontainers](https://testcontainers.com/) — Docker must be running.
+
+## Code style and CI
+
+Every pull request must pass the `build` check, which fails on compiler warnings and on formatting differences. Run the same checks locally from `src/` before pushing:
+
+```bash
+dotnet build -warnaserror
+dotnet format --verify-no-changes
+dotnet tool restore
+dotnet csharpier check .     # "dotnet csharpier format ." fixes the formatting
+```
+
+CI also runs [Stryker](https://stryker-mutator.io/docs/stryker-net/introduction/) mutation tests for the code changed in the pull request. Pull requests that only touch documentation skip the build and tests.
