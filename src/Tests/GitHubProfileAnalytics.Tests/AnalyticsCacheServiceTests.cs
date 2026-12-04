@@ -245,4 +245,54 @@ public sealed class AnalyticsCacheServiceTests(DatabaseFixture fixture) : IAsync
         Assert.Equal("testuser", entry.GitHubUserName);
         _ = await analyticsService.Received(1).GetAnalyticsAsync(Arg.Any<string>());
     }
+
+    [Fact]
+    public async Task RefreshSucceedsWhenExpiredEntryIsReplacedConcurrently()
+    {
+        await using (AppDbContext seed = CreateDbContext())
+        {
+            _ = seed.AnalyticsCaches.Add(
+                new AnalyticsCache(
+                    Guid.NewGuid(),
+                    "testuser",
+                    JsonSerializer.Serialize(EmptyAnalyticsDto()),
+                    DateTimeOffset.UtcNow.AddHours(-2)
+                )
+            );
+            _ = await seed.SaveChangesAsync();
+        }
+
+        IAnalyticsService analyticsService = Substitute.For<IAnalyticsService>();
+        _ = analyticsService.GetAnalyticsAsync("testuser").Returns(EmptyAnalyticsDto());
+        IConfiguration config = CreateConfiguration();
+
+        // Another request refreshes the same expired entry while this one is
+        // between reading it and saving its replacement.
+        var concurrentRefresh = new BeforeFirstSaveInterceptor(async () =>
+        {
+            await using AppDbContext other = CreateDbContext();
+            _ = await new AnalyticsCacheService(
+                other,
+                analyticsService,
+                config
+            ).GetAnalyticsAsync("testuser");
+        });
+        await using AppDbContext db = new(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(fixture.ConnectionString)
+                .AddInterceptors(concurrentRefresh)
+                .Options
+        );
+        var sut = new AnalyticsCacheService(db, analyticsService, config);
+
+        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("testuser");
+
+        Assert.NotNull(result);
+        await using AppDbContext verify = CreateDbContext();
+        Assert.False(
+            await verify.AnalyticsCaches.AnyAsync(p =>
+                p.CachedAt < DateTimeOffset.UtcNow.AddHours(-1)
+            )
+        );
+    }
 }

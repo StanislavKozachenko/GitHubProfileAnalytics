@@ -305,4 +305,56 @@ public sealed class ProfileCacheServiceTests(DatabaseFixture fixture) : IAsyncLi
         Assert.Equal("testuser", entry.GitHubUserName);
         _ = await gitHubService.Received(1).GetProfileAsync(Arg.Any<string>());
     }
+
+    [Fact]
+    public async Task RefreshSucceedsWhenExpiredEntryIsReplacedConcurrently()
+    {
+        await using (AppDbContext seed = CreateDbContext())
+        {
+            _ = seed.ProfileCaches.Add(
+                new ProfileCache(
+                    Guid.NewGuid(),
+                    "testuser",
+                    JsonSerializer.Serialize(ProfileDto(login: "testuser")),
+                    DateTimeOffset.UtcNow.AddHours(-2)
+                )
+            );
+            _ = await seed.SaveChangesAsync();
+        }
+
+        IGitHubService gitHubService = Substitute.For<IGitHubService>();
+        _ = gitHubService
+            .GetProfileAsync("testuser")
+            .Returns(ProfileDto(login: "testuser", name: "Fresh"));
+        IConfiguration config = CreateConfiguration();
+
+        // Another request refreshes the same expired entry while this one is
+        // between reading it and saving its replacement.
+        var concurrentRefresh = new BeforeFirstSaveInterceptor(async () =>
+        {
+            await using AppDbContext other = CreateDbContext();
+            _ = await new ProfileCacheService(
+                other,
+                gitHubService,
+                config
+            ).GetProfileAsync("testuser");
+        });
+        await using AppDbContext db = new(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(fixture.ConnectionString)
+                .AddInterceptors(concurrentRefresh)
+                .Options
+        );
+        var sut = new ProfileCacheService(db, gitHubService, config);
+
+        GitHubProfileDto result = await sut.GetProfileAsync("testuser");
+
+        Assert.Equal("Fresh", result.Name);
+        await using AppDbContext verify = CreateDbContext();
+        Assert.False(
+            await verify.ProfileCaches.AnyAsync(p =>
+                p.CachedAt < DateTimeOffset.UtcNow.AddHours(-1)
+            )
+        );
+    }
 }

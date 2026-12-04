@@ -38,14 +38,11 @@ public class AnalyticsCacheService(
             username
         );
 
-        AnalyticsCache? entry = await context.AnalyticsCaches.FirstOrDefaultAsync(p =>
-            p.GitHubUserName == cacheKey
-        );
-
-        if (entry is not null)
-        {
-            _ = context.AnalyticsCaches.Remove(entry);
-        }
+        // Deleted by key instead of through a loaded entity, so that a concurrent
+        // refresh of the same entry does not fail with a concurrency exception.
+        _ = await context
+            .AnalyticsCaches.Where(p => p.GitHubUserName == cacheKey)
+            .ExecuteDeleteAsync();
 
         _ = context.AnalyticsCaches.Add(
             new AnalyticsCache(
