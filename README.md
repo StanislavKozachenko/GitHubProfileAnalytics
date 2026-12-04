@@ -48,6 +48,8 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `Auth:MinPasswordLength` | Minimum password length accepted on registration (optional, default `1`; a higher value such as `8` is recommended) |
 | `ComparisonCache:TtlHours` | How long a comparison result is kept in memory (optional, default `1`) |
 
+Setting a cache TTL to `0` disables that cache.
+
 In production set these as environment variables using `__` as separator (e.g. `ConnectionStrings__DefaultConnection`).
 
 ## API

@@ -168,4 +168,33 @@ public sealed class ComparisonServiceTests
         Assert.Same(first, second);
         _ = await analyticsCache.Received(2).GetAnalyticsAsync(Arg.Any<string>());
     }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public async Task DoesNotCacheWhenTtlIsNotPositive(string ttlHours)
+    {
+        IAnalyticsCacheService analyticsCache = Substitute.For<IAnalyticsCacheService>();
+        _ = analyticsCache
+            .GetAnalyticsAsync(Arg.Any<string>())
+            .Returns(CreateAnalytics(totalStars: 100));
+        var sut = new ComparisonService(
+            analyticsCache,
+            new MemoryCache(new MemoryCacheOptions()),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["ComparisonCache:TtlHours"] = ttlHours,
+                    }
+                )
+                .Build()
+        );
+
+        ProfileComparisonDto first = await sut.CompareAsync("user1", "user2");
+        ProfileComparisonDto second = await sut.CompareAsync("user1", "user2");
+
+        Assert.NotSame(first, second);
+        _ = await analyticsCache.Received(4).GetAnalyticsAsync(Arg.Any<string>());
+    }
 }

@@ -20,7 +20,8 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
             RateLimitExceededException
             or SecondaryRateLimitExceededException
             or AbuseException => StatusCodes.Status503ServiceUnavailable,
-            ApiException => StatusCodes.Status502BadGateway,
+            // HttpRequestException: GitHub could not be reached at all
+            ApiException or HttpRequestException => StatusCodes.Status502BadGateway,
             _ => StatusCodes.Status500InternalServerError,
         };
 

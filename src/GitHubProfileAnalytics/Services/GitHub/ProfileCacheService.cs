@@ -36,14 +36,11 @@ public class ProfileCacheService(
 
         GitHubProfileDto profile = await gitHubService.GetProfileAsync(username);
 
-        ProfileCache? entry = await context.ProfileCaches.FirstOrDefaultAsync(p =>
-            p.GitHubUserName == cacheKey
-        );
-
-        if (entry is not null)
-        {
-            _ = context.ProfileCaches.Remove(entry);
-        }
+        // Deleted by key instead of through a loaded entity, so that a concurrent
+        // refresh of the same entry does not fail with a concurrency exception.
+        _ = await context
+            .ProfileCaches.Where(p => p.GitHubUserName == cacheKey)
+            .ExecuteDeleteAsync();
 
         _ = context.ProfileCaches.Add(
             new ProfileCache(

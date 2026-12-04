@@ -54,7 +54,11 @@ public class ComparisonService(
         ]);
 
         int ttlHours = configuration.GetValue("ComparisonCache:TtlHours", 1);
-        _ = cache.Set(cacheKey, result, TimeSpan.FromHours(ttlHours));
+        if (ttlHours > 0)
+        {
+            _ = cache.Set(cacheKey, result, TimeSpan.FromHours(ttlHours));
+        }
+
         return result;
     }
 

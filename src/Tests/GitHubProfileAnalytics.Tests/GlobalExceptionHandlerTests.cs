@@ -158,6 +158,19 @@ public sealed class GlobalExceptionHandlerTests
     }
 
     [Fact]
+    public async Task GitHubNetworkFailureReturns502()
+    {
+        (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(
+            new HttpRequestException("Name or service not known (api.github.com:443)")
+        );
+
+        Assert.Equal(StatusCodes.Status502BadGateway, httpContext.Response.StatusCode);
+        Assert.NotNull(written);
+        Assert.Equal(StatusCodes.Status502BadGateway, written.ProblemDetails.Status);
+        Assert.Equal("GitHub API request failed.", written.ProblemDetails.Detail);
+    }
+
+    [Fact]
     public async Task UnknownExceptionReturns500()
     {
         (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(
