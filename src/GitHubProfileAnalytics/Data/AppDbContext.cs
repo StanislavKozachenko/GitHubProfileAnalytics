@@ -10,4 +10,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ProfileCache> ProfileCaches { get; set; }
     public DbSet<AnalyticsCache> AnalyticsCaches { get; set; }
     public DbSet<SearchHistory> SearchHistories { get; set; }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        _ = modelBuilder.Entity<User>().HasIndex(u => u.Email).IsUnique();
+    }
 }

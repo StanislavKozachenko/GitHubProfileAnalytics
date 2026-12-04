@@ -8,6 +8,7 @@ using GitHubProfileAnalytics.DTOs.Auth;
 using GitHubProfileAnalytics.Extensions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 namespace GitHubProfileAnalytics.Services.Auth;
 
@@ -16,7 +17,13 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
 {
     public async Task<AuthResponse?> RegisterAsync(RegisterRequest request)
     {
-        bool exists = await context.Users.AnyAsync(u => u.Email == request.Email);
+        string email = EmailNormalizer.Normalize(request.Email);
+
+        // Accounts created before emails were normalized may be stored in mixed case.
+        string pattern = EmailNormalizer.ToLikePattern(email);
+        bool exists = await context.Users.AnyAsync(u =>
+            EF.Functions.ILike(u.Email, pattern, EmailNormalizer.LikeEscape)
+        );
         if (exists)
         {
             return null;
@@ -24,25 +31,47 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
 
         var user = new User(
             Guid.NewGuid(),
-            request.Email,
+            email,
             BCrypt.Net.BCrypt.HashPassword(request.Password),
             DateTimeOffset.UtcNow
         );
 
         _ = context.Users.Add(user);
-        _ = await context.SaveChangesAsync();
+        try
+        {
+            _ = await context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException
+                    is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
+            )
+        {
+            // The same email was registered by a concurrent request.
+            context.Entry(user).State = EntityState.Detached;
+            return null;
+        }
 
         return await GenerateTokenPairAsync(user);
     }
 
     public async Task<AuthResponse?> LoginAsync(LoginRequest request)
     {
-        User? user = await context.Users.FirstOrDefaultAsync(u =>
-            u.Email == request.Email
+        string email = EmailNormalizer.Normalize(request.Email);
+
+        // Usually a single row. Accounts created before emails were normalized may
+        // differ only by case, so the password decides which one is meant.
+        string pattern = EmailNormalizer.ToLikePattern(email);
+        List<User> candidates = await context
+            .Users.Where(u =>
+                EF.Functions.ILike(u.Email, pattern, EmailNormalizer.LikeEscape)
+            )
+            .OrderBy(u => u.CreatedAt)
+            .ToListAsync();
+        User? user = candidates.FirstOrDefault(u =>
+            BCrypt.Net.BCrypt.Verify(request.Password, u.PasswordHash)
         );
-        return user is null ? null
-            : !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash) ? null
-            : await GenerateTokenPairAsync(user);
+
+        return user is null ? null : await GenerateTokenPairAsync(user);
     }
 
     public async Task<AuthResponse?> RefreshAsync(string token)
