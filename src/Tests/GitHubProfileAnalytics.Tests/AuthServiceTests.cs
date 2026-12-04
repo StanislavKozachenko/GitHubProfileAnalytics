@@ -288,4 +288,139 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
             c.Type == ClaimTypes.NameIdentifier && c.Value == userId
         );
     }
+
+    [Fact]
+    public async Task RegisterStoresEmailTrimmedAndLowerCased()
+    {
+        AppDbContext db = CreateDbContext();
+        var sut = new AuthService(db, CreateConfiguration());
+
+        _ = await sut.RegisterAsync(new RegisterRequest(" New@Test.COM ", "pass"));
+
+        Assert.Equal("new@test.com", db.Users.Single().Email);
+    }
+
+    [Fact]
+    public async Task RegisterReturnsNullWhenExistingEmailDiffersOnlyByCase()
+    {
+        AppDbContext db = CreateDbContext();
+        _ = await SeedUser(db, email: "Existing@Test.com");
+        var sut = new AuthService(db, CreateConfiguration());
+
+        AuthResponse? result = await sut.RegisterAsync(
+            new RegisterRequest("existing@test.com", "pass")
+        );
+
+        Assert.Null(result);
+        _ = Assert.Single(db.Users);
+    }
+
+    [Fact]
+    public async Task RegisterReturnsNullWhenSameEmailIsRegisteredConcurrently()
+    {
+        // Another request inserts the same email after the existence check
+        // of this one has passed, right before its own insert is saved.
+        var concurrentInsert = new BeforeFirstSaveInterceptor(async () =>
+        {
+            await using AppDbContext other = CreateDbContext();
+            _ = await SeedUser(other, email: "race@test.com");
+        });
+        await using AppDbContext db = new(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(fixture.ConnectionString)
+                .AddInterceptors(concurrentInsert)
+                .Options
+        );
+        var sut = new AuthService(db, CreateConfiguration());
+
+        AuthResponse? result = await sut.RegisterAsync(
+            new RegisterRequest("race@test.com", "pass")
+        );
+
+        Assert.Null(result);
+        await using AppDbContext verify = CreateDbContext();
+        Assert.Equal(1, await verify.Users.CountAsync(u => u.Email == "race@test.com"));
+        Assert.False(await verify.RefreshTokens.AnyAsync());
+    }
+
+    [Fact]
+    public async Task UsersTableRejectsDuplicateEmail()
+    {
+        AppDbContext db = CreateDbContext();
+        _ = await SeedUser(db, email: "dup@test.com");
+
+        await using AppDbContext other = CreateDbContext();
+        _ = await Assert.ThrowsAsync<DbUpdateException>(() =>
+            SeedUser(other, email: "dup@test.com")
+        );
+    }
+
+    [Fact]
+    public async Task LoginFindsUserStoredWithMixedCaseEmail()
+    {
+        AppDbContext db = CreateDbContext();
+        _ = await SeedUser(db, email: "Legacy@Test.com", password: "password");
+        var sut = new AuthService(db, CreateConfiguration());
+
+        AuthResponse? exact = await sut.LoginAsync(
+            new LoginRequest("Legacy@Test.com", "password")
+        );
+        AuthResponse? lower = await sut.LoginAsync(
+            new LoginRequest("legacy@test.com", "password")
+        );
+
+        Assert.NotNull(exact);
+        Assert.NotNull(lower);
+    }
+
+    [Fact]
+    public async Task LoginDistinguishesExistingAccountsThatDifferOnlyByEmailCase()
+    {
+        AppDbContext db = CreateDbContext();
+        User upper = await SeedUser(db, email: "Twin@Test.com", password: "first");
+        User lower = await SeedUser(db, email: "twin@test.com", password: "second");
+        var sut = new AuthService(db, CreateConfiguration());
+
+        AuthResponse? first = await sut.LoginAsync(
+            new LoginRequest("Twin@Test.com", "first")
+        );
+        AuthResponse? second = await sut.LoginAsync(
+            new LoginRequest("twin@test.com", "second")
+        );
+        AuthResponse? wrong = await sut.LoginAsync(
+            new LoginRequest("twin@test.com", "third")
+        );
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Null(wrong);
+        Assert.Equal(upper.Id.ToString(), UserIdOf(first));
+        Assert.Equal(lower.Id.ToString(), UserIdOf(second));
+    }
+
+    [Fact]
+    public async Task EmailWildcardCharactersAreMatchedLiterally()
+    {
+        AppDbContext db = CreateDbContext();
+        _ = await SeedUser(db, email: "axb@test.com", password: "password");
+        var sut = new AuthService(db, CreateConfiguration());
+
+        AuthResponse? login = await sut.LoginAsync(
+            new LoginRequest("a_b@test.com", "password")
+        );
+        AuthResponse? register = await sut.RegisterAsync(
+            new RegisterRequest("a_b@test.com", "password")
+        );
+
+        Assert.Null(login);
+        Assert.NotNull(register);
+    }
+
+    private static string UserIdOf(AuthResponse response)
+    {
+        return new JwtSecurityTokenHandler()
+            .ReadJwtToken(response.AccessToken)
+            .Claims.Single(c => c.Type == ClaimTypes.NameIdentifier)
+            .Value;
+    }
 }

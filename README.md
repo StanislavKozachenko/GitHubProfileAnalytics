@@ -45,6 +45,7 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `GitHub:Token` | GitHub personal access token |
 | `ProfileCache:TtlHours` | How long a fetched profile is served from the database cache (optional, default `1`) |
 | `AnalyticsCache:TtlHours` | How long computed analytics are served from the database cache (optional, default `1`) |
+| `Auth:MinPasswordLength` | Minimum password length accepted on registration (optional, default `1`; a higher value such as `8` is recommended) |
 | `ComparisonCache:TtlHours` | How long a comparison result is kept in memory (optional, default `1`) |
 
 In production set these as environment variables using `__` as separator (e.g. `ConnectionStrings__DefaultConnection`).
@@ -53,7 +54,7 @@ In production set these as environment variables using `__` as separator (e.g. `
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `POST` | `/api/auth/register` | Create an account, returns an access/refresh token pair (`409` if the email is taken) |
+| `POST` | `/api/auth/register` | Create an account, returns an access/refresh token pair (`400` if the email or password is invalid, `409` if the email is taken) |
 | `POST` | `/api/auth/login` | Exchange email and password for a token pair |
 | `POST` | `/api/auth/refresh` | Exchange a refresh token for a new token pair |
 | `GET` | `/api/github/{username}` | GitHub profile of a user |
@@ -62,6 +63,8 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph |
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once.
+
+Emails are case-insensitive and are stored trimmed and lower-cased. Registration rejects a malformed email, a blank password, a password shorter than `Auth:MinPasswordLength` and a password longer than 72 bytes (the part BCrypt would silently ignore).
 
 ```bash
 # Register and get tokens

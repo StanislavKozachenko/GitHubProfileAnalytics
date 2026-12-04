@@ -221,4 +221,146 @@ public sealed class AuthControllerTests(DatabaseFixture fixture) : IAsyncLifetim
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
+
+    private static JsonContent Credentials(string email, string password)
+    {
+        return JsonContent.Create(new { Email = email, Password = password });
+    }
+
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("user@")]
+    [InlineData("@test.com")]
+    [InlineData("us er@test.com")]
+    [InlineData("user@test@test.com")]
+    public async Task RegisterWithInvalidEmailReturns400(string email)
+    {
+        HttpClient client = _factory.CreateClient();
+
+        HttpResponseMessage response = await client.PostAsync(
+            "/api/auth/register",
+            Credentials(email, "password")
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Email", body);
+        using IServiceScope scope = _factory.Services.CreateScope();
+        AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.False(await db.Users.AnyAsync());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task RegisterWithBlankPasswordReturns400(string password)
+    {
+        HttpClient client = _factory.CreateClient();
+
+        HttpResponseMessage response = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("test@test.com", password)
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            response.Content.Headers.ContentType?.MediaType
+        );
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Password", body);
+    }
+
+    [Fact]
+    public async Task RegisterWithPasswordLongerThanBcryptLimitReturns400()
+    {
+        HttpClient client = _factory.CreateClient();
+
+        HttpResponseMessage response = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("test@test.com", new string('a', 73))
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RegisterAcceptsOneCharacterPasswordByDefault()
+    {
+        HttpClient client = _factory.CreateClient();
+
+        HttpResponseMessage response = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("test@test.com", "p")
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RegisterWithPasswordShorterThanConfiguredMinimumReturns400()
+    {
+        HttpClient client = _factory
+            .WithWebHostBuilder(builder =>
+                builder.ConfigureAppConfiguration(
+                    (_, config) =>
+                        config.AddInMemoryCollection(
+                            new Dictionary<string, string?>
+                            {
+                                ["Auth:MinPasswordLength"] = "8",
+                            }
+                        )
+                )
+            )
+            .CreateClient();
+
+        HttpResponseMessage tooShort = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("test@test.com", "1234567")
+        );
+        HttpResponseMessage longEnough = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("test@test.com", "12345678")
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, tooShort.StatusCode);
+        Assert.Contains("8", await tooShort.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, longEnough.StatusCode);
+    }
+
+    [Fact]
+    public async Task RegisterWithSameEmailInDifferentCaseReturns409()
+    {
+        HttpClient client = _factory.CreateClient();
+
+        _ = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("test@test.com", "password")
+        );
+
+        HttpResponseMessage response = await client.PostAsync(
+            "/api/auth/register",
+            Credentials(" Test@TEST.com ", "password")
+        );
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginIgnoresEmailCaseAndSurroundingWhitespace()
+    {
+        HttpClient client = _factory.CreateClient();
+
+        _ = await client.PostAsync(
+            "/api/auth/register",
+            Credentials("Test@Test.com", "password")
+        );
+
+        HttpResponseMessage response = await client.PostAsync(
+            "/api/auth/login",
+            Credentials(" test@TEST.com ", "password")
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }
