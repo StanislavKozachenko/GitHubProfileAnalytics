@@ -1,7 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text;
 using GitHubProfileAnalytics.Data;
 using GitHubProfileAnalytics.Domain;
 using GitHubProfileAnalytics.DTOs.Auth;
@@ -111,11 +110,10 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
 
     private async Task<AuthResponse> GenerateTokenPairAsync(User user)
     {
-        string jwtKey = configuration.GetRequired("Jwt:Key");
         string issuer = configuration.GetRequired("Jwt:Issuer");
         string audience = configuration.GetRequired("Jwt:Audience");
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+        var key = new SymmetricSecurityKey(configuration.GetJwtSigningKey());
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
         Claim[] claims =
         [
