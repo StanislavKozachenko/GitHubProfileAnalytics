@@ -14,5 +14,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         _ = modelBuilder.Entity<User>().HasIndex(u => u.Email).IsUnique();
+
+        // The column keeps its original name so that instances still running the
+        // previous version are not broken while a deployment is in progress.
+        _ = modelBuilder
+            .Entity<RefreshToken>()
+            .Property(rt => rt.TokenHash)
+            .HasColumnName("Token");
+        _ = modelBuilder.Entity<RefreshToken>().HasIndex(rt => rt.TokenHash).IsUnique();
     }
 }

@@ -1,5 +1,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using GitHubProfileAnalytics.Data;
 using GitHubProfileAnalytics.Domain;
 using GitHubProfileAnalytics.DTOs.Auth;
@@ -191,8 +193,9 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
 
         _ = await sut.RefreshAsync(oldToken);
 
-        RefreshToken revoked = await db.RefreshTokens.FirstAsync(rt =>
-            rt.Token == oldToken
+        await using AppDbContext verify = CreateDbContext();
+        RefreshToken revoked = await verify.RefreshTokens.FirstAsync(rt =>
+            rt.TokenHash == Sha256Hex(oldToken)
         );
         _ = Assert.NotNull(revoked.RevokedAt);
     }
@@ -234,13 +237,13 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
 
         string tokenValue = auth!.RefreshToken;
         RefreshToken original = await db.RefreshTokens.FirstAsync(rt =>
-            rt.Token == tokenValue
+            rt.TokenHash == Sha256Hex(tokenValue)
         );
         _ = db.RefreshTokens.Remove(original);
         _ = db.RefreshTokens.Add(
             new RefreshToken(
                 original.Id,
-                original.Token,
+                original.TokenHash,
                 original.UserId,
                 original.CreatedAt,
                 DateTimeOffset.UtcNow.AddDays(-1)
@@ -414,6 +417,115 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
 
         Assert.Null(login);
         Assert.NotNull(register);
+    }
+
+    private static string Sha256Hex(string value)
+    {
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    }
+
+    [Fact]
+    public async Task RefreshTokenIsStoredAsHash()
+    {
+        AppDbContext db = CreateDbContext();
+        var sut = new AuthService(db, CreateConfiguration());
+
+        AuthResponse? auth = await sut.RegisterAsync(
+            new RegisterRequest("a@b.com", "pass")
+        );
+
+        string stored = (await db.RefreshTokens.SingleAsync()).TokenHash;
+        Assert.NotEqual(auth!.RefreshToken, stored);
+        Assert.Equal(Sha256Hex(auth.RefreshToken), stored);
+        Assert.Equal(stored, RefreshToken.Hash(auth.RefreshToken));
+    }
+
+    [Fact]
+    public async Task StoredValueCannotBeUsedAsRefreshToken()
+    {
+        AppDbContext db = CreateDbContext();
+        var sut = new AuthService(db, CreateConfiguration());
+        _ = await sut.RegisterAsync(new RegisterRequest("a@b.com", "pass"));
+        string stored = (await db.RefreshTokens.SingleAsync()).TokenHash;
+
+        AuthResponse? result = await sut.RefreshAsync(stored);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task RefreshFailsWhenTokenIsUsedByConcurrentRequestFirst()
+    {
+        string refreshToken;
+        await using (AppDbContext setup = CreateDbContext())
+        {
+            AuthResponse? auth = await new AuthService(
+                setup,
+                CreateConfiguration()
+            ).RegisterAsync(new RegisterRequest("a@b.com", "pass"));
+            refreshToken = auth!.RefreshToken;
+        }
+
+        // Another request uses the same token after this one has read it as
+        // valid, right before this one saves anything.
+        AuthResponse? concurrentResult = null;
+        var concurrentRefresh = new BeforeFirstSaveInterceptor(async () =>
+        {
+            await using AppDbContext other = CreateDbContext();
+            concurrentResult = await new AuthService(
+                other,
+                CreateConfiguration()
+            ).RefreshAsync(refreshToken);
+        });
+        await using AppDbContext db = new(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(fixture.ConnectionString)
+                .AddInterceptors(concurrentRefresh)
+                .Options
+        );
+
+        AuthResponse? result = await new AuthService(
+            db,
+            CreateConfiguration()
+        ).RefreshAsync(refreshToken);
+
+        Assert.True(
+            (result is null) != (concurrentResult is null),
+            "Exactly one of two refreshes with the same token must succeed."
+        );
+    }
+
+    [Fact]
+    public async Task OnlyOneOfManyParallelRefreshesWithSameTokenSucceeds()
+    {
+        string refreshToken;
+        await using (AppDbContext setup = CreateDbContext())
+        {
+            AuthResponse? auth = await new AuthService(
+                setup,
+                CreateConfiguration()
+            ).RegisterAsync(new RegisterRequest("a@b.com", "pass"));
+            refreshToken = auth!.RefreshToken;
+        }
+
+        AuthResponse?[] results = await Task.WhenAll(
+            Enumerable
+                .Range(0, 10)
+                .Select(async _ =>
+                {
+                    await using AppDbContext db = CreateDbContext();
+                    return await new AuthService(db, CreateConfiguration()).RefreshAsync(
+                        refreshToken
+                    );
+                })
+        );
+
+        _ = Assert.Single(results, r => r is not null);
+        await using AppDbContext verify = CreateDbContext();
+        Assert.Equal(
+            1,
+            await verify.RefreshTokens.CountAsync(rt => rt.RevokedAt == null)
+        );
     }
 
     private static string UserIdOf(AuthResponse response)
