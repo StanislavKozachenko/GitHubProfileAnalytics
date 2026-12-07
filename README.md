@@ -39,7 +39,7 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | Key | Description |
 |-----|-------------|
 | `ConnectionStrings:DefaultConnection` | PostgreSQL connection string |
-| `Jwt:Key` | JWT signing key (min. 32 characters) |
+| `Jwt:Key` | JWT signing key, at least 32 bytes; the application refuses to start without it |
 | `Jwt:Issuer` | JWT issuer claim |
 | `Jwt:Audience` | JWT audience claim |
 | `GitHub:Token` | GitHub personal access token |

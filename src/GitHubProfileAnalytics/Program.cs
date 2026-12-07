@@ -1,4 +1,3 @@
-using System.Text;
 using GitHubProfileAnalytics.Data;
 using GitHubProfileAnalytics.Exceptions;
 using GitHubProfileAnalytics.Extensions;
@@ -31,7 +30,7 @@ builder
             ValidIssuer = builder.Configuration.GetRequired("Jwt:Issuer"),
             ValidAudience = builder.Configuration.GetRequired("Jwt:Audience"),
             IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration.GetRequired("Jwt:Key"))
+                builder.Configuration.GetJwtSigningKey()
             ),
         }
     );
@@ -59,6 +58,8 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
+
+app.Configuration.ValidateJwtSettings();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
