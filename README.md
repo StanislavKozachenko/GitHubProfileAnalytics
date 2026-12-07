@@ -99,6 +99,7 @@ dotnet ef database update
 
 Version-specific notes:
 
+- **1.5.0** — the application no longer starts when `Jwt:Key` is missing, empty or shorter than 32 bytes, or when `Jwt:Issuer` or `Jwt:Audience` is empty; check the configuration before deploying. `GET /api/github/history` rejects `limit` above 1000 with `400`.
 - **1.5.0** — migration `HashRefreshTokens` replaces stored refresh tokens with their SHA-256 hashes. Tokens that were already issued keep working, nobody has to log in again. Instances of an older version that are still running during the rollout cannot refresh tokens until they are replaced (clients get `401` and have to log in again), so apply the migration and switch versions together. Rolling the migration back deletes all refresh tokens.
 - **1.4.0** — migration `AddUniqueUserEmailIndex` adds a unique index on `Users.Email`. It fails if the table contains two rows with exactly the same email; find them with `SELECT "Email" FROM "Users" GROUP BY "Email" HAVING count(*) > 1` and remove the duplicates first. The new optional setting `Auth:MinPasswordLength` defaults to `1`.
 
