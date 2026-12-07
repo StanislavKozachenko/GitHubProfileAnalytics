@@ -256,6 +256,43 @@ public sealed class GitHubControllerTests(DatabaseFixture fixture) : IAsyncLifet
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(1001)]
+    [InlineData(int.MaxValue)]
+    public async Task GetHistoryWithLimitAboveMaximumReturns400(int limit)
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            GenerateToken()
+        );
+
+        HttpResponseMessage response = await client.GetAsync(
+            $"/api/github/history?limit={limit}"
+        );
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("1000", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1000)]
+    public async Task GetHistoryWithLimitWithinBoundsReturns200(int limit)
+    {
+        HttpClient client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            GenerateToken()
+        );
+
+        HttpResponseMessage response = await client.GetAsync(
+            $"/api/github/history?limit={limit}"
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task GetHistoryReturnsOnlyCurrentUserHistory()
     {

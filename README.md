@@ -60,11 +60,11 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `POST` | `/api/auth/login` | Exchange email and password for a token pair |
 | `POST` | `/api/auth/refresh` | Exchange a refresh token for a new token pair |
 | `GET` | `/api/github/{username}` | GitHub profile of a user |
-| `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first |
+| `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first; `limit` must be between 1 and 1000 (`400` otherwise), default 100 |
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph |
 
-All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once.
+All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 
 Emails are case-insensitive and are stored trimmed and lower-cased. Registration rejects a malformed email, a blank password, a password shorter than `Auth:MinPasswordLength` and a password longer than 72 bytes (the part BCrypt would silently ignore).
 
@@ -86,6 +86,21 @@ Errors are returned as [problem details](https://www.rfc-editor.org/rfc/rfc9457)
 | `404` | GitHub user does not exist |
 | `502` | GitHub API returned an unexpected error (e.g. the configured token was rejected) |
 | `503` | GitHub API rate limit is exhausted; `Retry-After` is set when GitHub reports the reset time |
+
+## Upgrading
+
+The application does not apply database migrations on startup. After updating, apply them before starting the new version (uses the `ConnectionStrings:DefaultConnection` user secret):
+
+```bash
+cd src/GitHubProfileAnalytics
+dotnet tool install --global dotnet-ef   # once
+dotnet ef database update
+```
+
+Version-specific notes:
+
+- **1.5.0** — migration `HashRefreshTokens` replaces stored refresh tokens with their SHA-256 hashes. Tokens that were already issued keep working, nobody has to log in again. Instances of an older version that are still running during the rollout cannot refresh tokens until they are replaced (clients get `401` and have to log in again), so apply the migration and switch versions together. Rolling the migration back deletes all refresh tokens.
+- **1.4.0** — migration `AddUniqueUserEmailIndex` adds a unique index on `Users.Email`. It fails if the table contains two rows with exactly the same email; find them with `SELECT "Email" FROM "Users" GROUP BY "Email" HAVING count(*) > 1` and remove the duplicates first. The new optional setting `Auth:MinPasswordLength` defaults to `1`.
 
 ## Tests
 
