@@ -21,6 +21,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      mutation: ${{ steps.filter.outputs.mutation }}
     steps:
       - name: Detect changes that affect build or tests
         id: filter
@@ -35,6 +36,15 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+          # Mutation testing only says something new when C# code, the Stryker
+          # configuration or this workflow changed. A dependency bump touches
+          # only project files, which would make Stryker test every mutant.
+          MUTATED='(\.cs$|stryker-config\.json$|^\.github/workflows/ci\.yml$)'
+          if [ -z "$FILES" ] || echo "$FILES" | grep -qE "$MUTATED"; then
+            echo "mutation=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mutation=false" >> "$GITHUB_OUTPUT"
           fi
 
   # "build" is a required status check. A job skipped by "if" is reported as
@@ -112,9 +122,11 @@ jobs:
           path: code-coverage-results.md
 
       - name: Install dotnet-stryker globally
+        if: needs.changes.outputs.mutation != 'false'
         run: dotnet tool install -g dotnet-stryker
 
       - name: Run mutation test
+        if: needs.changes.outputs.mutation != 'false'
         # Only mutants in changed files or covered by changed tests are tested.
         # Test results left in the test project by the Test step would count as
         # changed files and force a full run, so they are removed first.
