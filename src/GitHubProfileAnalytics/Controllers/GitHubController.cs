@@ -17,6 +17,8 @@ public class GitHubController(
     IComparisonService comparisonService
 ) : ControllerBase
 {
+    public const int MaxHistoryLimit = 1000;
+
     [HttpGet("{username}")]
     public async Task<ActionResult<GitHubProfileDto>> GetProfile(string username)
     {
@@ -38,9 +40,9 @@ public class GitHubController(
         int limit = 100
     )
     {
-        if (limit <= 0)
+        if (limit is <= 0 or > MaxHistoryLimit)
         {
-            return BadRequest("Limit must be greater than 0.");
+            return BadRequest($"Limit must be between 1 and {MaxHistoryLimit}.");
         }
 
         string? userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
