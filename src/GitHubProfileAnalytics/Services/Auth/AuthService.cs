@@ -76,14 +76,17 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
 
     public async Task<AuthResponse?> RefreshAsync(string token)
     {
-        RefreshToken? refreshToken = await context.RefreshTokens.FirstOrDefaultAsync(rt =>
-            rt.Token == token
-        );
+        string tokenHash = RefreshToken.Hash(token);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        RefreshToken? refreshToken = await context
+            .RefreshTokens.AsNoTracking()
+            .FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash);
 
         if (
             refreshToken is null
             || refreshToken.RevokedAt is not null
-            || refreshToken.ExpiresAt <= DateTimeOffset.UtcNow
+            || refreshToken.ExpiresAt <= now
         )
         {
             return null;
@@ -95,10 +98,15 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
             return null;
         }
 
-        refreshToken.Revoke();
-        _ = await context.SaveChangesAsync();
+        // Revoked with a conditional update, so that only one of several
+        // concurrent requests presenting the same token gets a new pair.
+        int revoked = await context
+            .RefreshTokens.Where(rt => rt.Id == refreshToken.Id && rt.RevokedAt == null)
+            .ExecuteUpdateAsync(update =>
+                update.SetProperty(rt => rt.RevokedAt, (DateTimeOffset?)now)
+            );
 
-        return await GenerateTokenPairAsync(user);
+        return revoked == 0 ? null : await GenerateTokenPairAsync(user);
     }
 
     private async Task<AuthResponse> GenerateTokenPairAsync(User user)
@@ -123,9 +131,12 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
             signingCredentials: credentials
         );
 
+        string refreshTokenValue = Convert.ToBase64String(
+            RandomNumberGenerator.GetBytes(64)
+        );
         var refreshToken = new RefreshToken(
             Guid.NewGuid(),
-            Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)),
+            RefreshToken.Hash(refreshTokenValue),
             user.Id,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddDays(7)
@@ -136,7 +147,7 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
 
         return new AuthResponse(
             new JwtSecurityTokenHandler().WriteToken(jwtToken),
-            refreshToken.Token
+            refreshTokenValue
         );
     }
 }
