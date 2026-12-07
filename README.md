@@ -60,7 +60,7 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `POST` | `/api/auth/login` | Exchange email and password for a token pair |
 | `POST` | `/api/auth/refresh` | Exchange a refresh token for a new token pair |
 | `GET` | `/api/github/{username}` | GitHub profile of a user |
-| `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first |
+| `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first; `limit` must be between 1 and 1000 (`400` otherwise), default 100 |
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph |
 
