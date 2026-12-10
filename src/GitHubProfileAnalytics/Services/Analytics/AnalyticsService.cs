@@ -10,6 +10,8 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
 {
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
+        GitHubUsername.EnsureValid(username);
+
         GitHubProfileDto profile = await gitHubService.GetProfileAsync(username);
 
         int accountAgeDays = (int)(DateTimeOffset.UtcNow - profile.CreatedAt).TotalDays;

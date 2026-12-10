@@ -7,6 +7,8 @@ public class GitHubService(IGitHubClient client) : IGitHubService
 {
     public async Task<GitHubProfileDto> GetProfileAsync(string username)
     {
+        GitHubUsername.EnsureValid(username);
+
         User user = await client.User.Get(username);
 
         return new GitHubProfileDto(

@@ -57,6 +57,19 @@ public sealed class GlobalExceptionHandlerTests
     }
 
     [Fact]
+    public async Task GitHubUserNotFoundExceptionReturns404()
+    {
+        (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(
+            new GitHubUserNotFoundException()
+        );
+
+        Assert.Equal(StatusCodes.Status404NotFound, httpContext.Response.StatusCode);
+        Assert.NotNull(written);
+        Assert.Equal(StatusCodes.Status404NotFound, written.ProblemDetails.Status);
+        Assert.Null(written.ProblemDetails.Detail);
+    }
+
+    [Fact]
     public async Task NotFoundExceptionReturns404()
     {
         (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(

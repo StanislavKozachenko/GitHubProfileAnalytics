@@ -15,6 +15,8 @@ public class ProfileCacheService(
 {
     public async Task<GitHubProfileDto> GetProfileAsync(string username)
     {
+        GitHubUsername.EnsureValid(username);
+
         // GitHub logins are case-insensitive, so the cache key is normalized.
         string cacheKey = username.ToLowerInvariant();
         DateTimeOffset threshold = CacheHelper.GetThreshold(

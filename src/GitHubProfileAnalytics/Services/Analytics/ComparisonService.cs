@@ -1,4 +1,5 @@
 using GitHubProfileAnalytics.DTOs.Analytics;
+using GitHubProfileAnalytics.Services.GitHub;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace GitHubProfileAnalytics.Services.Analytics;
@@ -20,6 +21,10 @@ public class ComparisonService(
         string username2
     )
     {
+        // Both are checked before anything is fetched for the first one.
+        GitHubUsername.EnsureValid(username1);
+        GitHubUsername.EnsureValid(username2);
+
         string cacheKey =
             $"comparison:{username1.ToLowerInvariant()}:{username2.ToLowerInvariant()}";
         if (cache.TryGetValue(cacheKey, out ProfileComparisonDto? cached))
