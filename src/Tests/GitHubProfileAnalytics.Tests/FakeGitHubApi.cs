@@ -1,7 +1,10 @@
 using System.Collections.Concurrent;
+using System.Collections.Specialized;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Web;
 using Octokit;
 using Octokit.Internal;
 
@@ -9,8 +12,8 @@ namespace GitHubProfileAnalytics.Tests;
 
 /// <summary>
 /// Stands in for api.github.com: records every request the real Octokit client
-/// sends and answers with a minimal user, or an empty list for repositories and
-/// events. Nothing leaves the process.
+/// sends and answers with a minimal user, or a list for repositories and events
+/// that is paginated the way GitHub does it. Nothing leaves the process.
 /// </summary>
 internal sealed class FakeGitHubApi : HttpMessageHandler
 {
@@ -18,7 +21,17 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         new { login = "someone", created_at = "2020-01-01T00:00:00Z" }
     );
 
+    // What GitHub uses when the request has no per_page, and the most it allows.
+    private const int DefaultPageSize = 30;
+    private const int MaxPageSize = 100;
+
     private readonly ConcurrentQueue<string> _requests = new();
+
+    /// <summary>Number of repositories the user has.</summary>
+    public int RepositoryCount { get; init; }
+
+    /// <summary>Number of events the user has performed.</summary>
+    public int EventCount { get; init; }
 
     /// <summary>Absolute URLs of the requests received so far.</summary>
     public IReadOnlyCollection<string> Requests => _requests;
@@ -44,20 +57,66 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         Uri uri = request.RequestUri!;
         _requests.Enqueue(uri.AbsoluteUri);
 
-        bool isList =
+        HttpResponseMessage response = new(HttpStatusCode.OK)
+        {
+            RequestMessage = request,
+        };
+        string json =
             uri.AbsolutePath.EndsWith("/repos", StringComparison.Ordinal)
-            || uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal);
+                ? Page(uri, RepositoryCount, response, Repository)
+            : uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal)
+                ? Page(uri, EventCount, response, Event)
+            : UserJson;
 
-        return Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    isList ? "[]" : UserJson,
-                    Encoding.UTF8,
-                    "application/json"
-                ),
-                RequestMessage = request,
-            }
+        response.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        return Task.FromResult(response);
+    }
+
+    private static object Repository(int number)
+    {
+        return new { id = number, stargazers_count = 1 };
+    }
+
+    private static object Event(int number)
+    {
+        return new
+        {
+            id = number.ToString(CultureInfo.InvariantCulture),
+            type = "WatchEvent",
+            created_at = "2020-01-01T00:00:00Z",
+        };
+    }
+
+    private static string Page(
+        Uri uri,
+        int total,
+        HttpResponseMessage response,
+        Func<int, object> item
+    )
+    {
+        NameValueCollection query = HttpUtility.ParseQueryString(uri.Query);
+        int pageSize = Math.Min(
+            int.Parse(
+                query["per_page"]
+                    ?? DefaultPageSize.ToString(CultureInfo.InvariantCulture),
+                CultureInfo.InvariantCulture
+            ),
+            MaxPageSize
+        );
+        int page = int.Parse(query["page"] ?? "1", CultureInfo.InvariantCulture);
+
+        if (page * pageSize < total)
+        {
+            query["page"] = (page + 1).ToString(CultureInfo.InvariantCulture);
+            string next = $"{uri.GetLeftPart(UriPartial.Path)}?{query}";
+            response.Headers.Add("Link", $"<{next}>; rel=\"next\"");
+        }
+
+        int skipped = (page - 1) * pageSize;
+        return JsonSerializer.Serialize(
+            Enumerable
+                .Range(skipped + 1, Math.Clamp(total - skipped, 0, pageSize))
+                .Select(item)
         );
     }
 }

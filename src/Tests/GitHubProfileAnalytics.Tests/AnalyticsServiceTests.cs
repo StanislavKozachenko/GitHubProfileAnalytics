@@ -21,10 +21,10 @@ public sealed class AnalyticsServiceTests
 
         IGitHubClient gitHubClient = Substitute.For<IGitHubClient>();
         _ = gitHubClient
-            .Repository.GetAllForUser(Arg.Any<string>())
+            .Repository.GetAllForUser(Arg.Any<string>(), Arg.Any<ApiOptions>())
             .Returns((IReadOnlyList<Repository>)repos);
         _ = gitHubClient
-            .Activity.Events.GetAllUserPerformed(Arg.Any<string>())
+            .Activity.Events.GetAllUserPerformed(Arg.Any<string>(), Arg.Any<ApiOptions>())
             .Returns((IReadOnlyList<Activity>)events);
 
         return new AnalyticsService(gitHubService, gitHubClient);

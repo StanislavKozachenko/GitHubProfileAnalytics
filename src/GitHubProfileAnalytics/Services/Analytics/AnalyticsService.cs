@@ -8,6 +8,10 @@ namespace GitHubProfileAnalytics.Services.Analytics;
 public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHubClient)
     : IAnalyticsService
 {
+    // The largest page GitHub serves. Octokit's default leaves the choice to
+    // GitHub, which then returns 30 items per request.
+    private static readonly ApiOptions LargestPage = new() { PageSize = 100 };
+
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
         GitHubUsername.EnsureValid(username);
@@ -33,7 +37,8 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
         );
 
         IReadOnlyList<Repository> repos = await gitHubClient.Repository.GetAllForUser(
-            username
+            username,
+            LargestPage
         );
 
         int totalStars = repos.Sum(r => r.StargazersCount);
@@ -62,7 +67,7 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
         );
 
         IReadOnlyList<Activity> events =
-            await gitHubClient.Activity.Events.GetAllUserPerformed(username);
+            await gitHubClient.Activity.Events.GetAllUserPerformed(username, LargestPage);
 
         var activityMetrics = new ActivityMetrics(
             events.Count,
