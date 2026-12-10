@@ -86,6 +86,7 @@ Errors are returned as [problem details](https://www.rfc-editor.org/rfc/rfc9457)
 | `404` | GitHub user does not exist, or the username contains characters a GitHub login cannot have (anything but letters, digits, `-`, `_`, `[` and `]`); such a name is not sent to GitHub |
 | `502` | GitHub API returned an unexpected error (e.g. the configured token was rejected) |
 | `503` | GitHub API rate limit is exhausted; `Retry-After` is set when GitHub reports the reset time |
+| `504` | GitHub API did not respond in time |
 
 ## Upgrading
 
