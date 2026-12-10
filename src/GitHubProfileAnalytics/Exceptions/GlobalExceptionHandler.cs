@@ -16,7 +16,8 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
     {
         httpContext.Response.StatusCode = exception switch
         {
-            NotFoundException => StatusCodes.Status404NotFound,
+            NotFoundException or GitHubUserNotFoundException =>
+                StatusCodes.Status404NotFound,
             RateLimitExceededException
             or SecondaryRateLimitExceededException
             or AbuseException => StatusCodes.Status503ServiceUnavailable,

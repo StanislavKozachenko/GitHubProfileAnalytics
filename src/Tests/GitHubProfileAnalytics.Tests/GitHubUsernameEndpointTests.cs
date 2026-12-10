@@ -3,8 +3,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using GitHubProfileAnalytics.Data;
 using GitHubProfileAnalytics.Domain;
+using GitHubProfileAnalytics.DTOs.Analytics;
+using GitHubProfileAnalytics.DTOs.GitHub;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -170,7 +173,18 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
                 new ProfileCache(
                     Guid.NewGuid(),
                     "..\\user",
-                    """{"Login":"token-owner"}""",
+                    JsonSerializer.Serialize(
+                        new GitHubProfileDto(
+                            "token-owner",
+                            string.Empty,
+                            string.Empty,
+                            string.Empty,
+                            0,
+                            0,
+                            0,
+                            DateTimeOffset.UtcNow
+                        )
+                    ),
                     DateTimeOffset.UtcNow
                 )
             );
@@ -178,7 +192,14 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
                 new AnalyticsCache(
                     Guid.NewGuid(),
                     "..\\user",
-                    """{"Profile":null,"Repositories":null,"Activity":null,"ContributionGraph":[]}""",
+                    JsonSerializer.Serialize(
+                        new GitHubAnalyticsDto(
+                            new ProfileMetrics(0, 0, 0),
+                            new RepositoryMetrics(0, 0, 0, []),
+                            new ActivityMetrics(0, 0, 0, 0, 0),
+                            []
+                        )
+                    ),
                     DateTimeOffset.UtcNow
                 )
             );

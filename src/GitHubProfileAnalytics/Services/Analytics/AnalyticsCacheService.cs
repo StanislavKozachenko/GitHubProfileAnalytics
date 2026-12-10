@@ -3,6 +3,7 @@ using GitHubProfileAnalytics.Data;
 using GitHubProfileAnalytics.Domain;
 using GitHubProfileAnalytics.DTOs.Analytics;
 using GitHubProfileAnalytics.Extensions;
+using GitHubProfileAnalytics.Services.GitHub;
 using Microsoft.EntityFrameworkCore;
 
 namespace GitHubProfileAnalytics.Services.Analytics;
@@ -15,6 +16,8 @@ public class AnalyticsCacheService(
 {
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
+        GitHubUsername.EnsureValid(username);
+
         // GitHub logins are case-insensitive, so the cache key is normalized.
         string cacheKey = username.ToLowerInvariant();
         DateTimeOffset threshold = CacheHelper.GetThreshold(

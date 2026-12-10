@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using Octokit;
 using Octokit.Internal;
 
@@ -13,8 +14,9 @@ namespace GitHubProfileAnalytics.Tests;
 /// </summary>
 internal sealed class FakeGitHubApi : HttpMessageHandler
 {
-    private const string UserJson =
-        """{"login":"someone","created_at":"2020-01-01T00:00:00Z"}""";
+    private static readonly string UserJson = JsonSerializer.Serialize(
+        new { login = "someone", created_at = "2020-01-01T00:00:00Z" }
+    );
 
     private readonly ConcurrentQueue<string> _requests = new();
 
