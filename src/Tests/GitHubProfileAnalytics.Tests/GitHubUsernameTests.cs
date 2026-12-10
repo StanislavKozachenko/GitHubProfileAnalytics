@@ -107,8 +107,8 @@ public sealed class GitHubUsernameTests
         Assert.Equal(
             [
                 $"https://api.github.com/users/{username}",
-                $"https://api.github.com/users/{username}/repos",
-                $"https://api.github.com/users/{username}/events",
+                $"https://api.github.com/users/{username}/repos?per_page=100",
+                $"https://api.github.com/users/{username}/events?per_page=100",
             ],
             gitHub.Requests
         );

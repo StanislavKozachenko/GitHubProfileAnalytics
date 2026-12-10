@@ -61,31 +61,30 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         {
             RequestMessage = request,
         };
-        string json;
-        if (uri.AbsolutePath.EndsWith("/repos", StringComparison.Ordinal))
-        {
-            json = Page(uri, RepositoryCount, response, i => new
-            {
-                id = i,
-                stargazers_count = 1,
-            });
-        }
-        else if (uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal))
-        {
-            json = Page(uri, EventCount, response, i => new
-            {
-                id = i.ToString(CultureInfo.InvariantCulture),
-                type = "WatchEvent",
-                created_at = "2020-01-01T00:00:00Z",
-            });
-        }
-        else
-        {
-            json = UserJson;
-        }
+        string json =
+            uri.AbsolutePath.EndsWith("/repos", StringComparison.Ordinal)
+                ? Page(uri, RepositoryCount, response, Repository)
+            : uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal)
+                ? Page(uri, EventCount, response, Event)
+            : UserJson;
 
         response.Content = new StringContent(json, Encoding.UTF8, "application/json");
         return Task.FromResult(response);
+    }
+
+    private static object Repository(int number)
+    {
+        return new { id = number, stargazers_count = 1 };
+    }
+
+    private static object Event(int number)
+    {
+        return new
+        {
+            id = number.ToString(CultureInfo.InvariantCulture),
+            type = "WatchEvent",
+            created_at = "2020-01-01T00:00:00Z",
+        };
     }
 
     private static string Page(

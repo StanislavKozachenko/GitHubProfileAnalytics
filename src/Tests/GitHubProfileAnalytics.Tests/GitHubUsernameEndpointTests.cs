@@ -235,8 +235,8 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
             [
                 $"https://api.github.com/users/{name}",
                 $"https://api.github.com/users/{name}",
-                $"https://api.github.com/users/{name}/repos",
-                $"https://api.github.com/users/{name}/events",
+                $"https://api.github.com/users/{name}/repos?per_page=100",
+                $"https://api.github.com/users/{name}/events?per_page=100",
             ],
             _gitHub.Requests
         );
