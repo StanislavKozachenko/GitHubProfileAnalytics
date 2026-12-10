@@ -184,6 +184,46 @@ public sealed class GlobalExceptionHandlerTests
     }
 
     [Fact]
+    public async Task GitHubTimeoutReturns504()
+    {
+        // Taken from the real client, so that the test fails if Octokit or
+        // HttpClient starts reporting a timeout differently.
+        using var gitHub = new FakeGitHubApi { NeverResponds = true };
+        GitHubClient client = gitHub.CreateClient();
+        client.SetRequestTimeout(TimeSpan.FromMilliseconds(1));
+        Exception timeout = await Assert.ThrowsAnyAsync<Exception>(() =>
+            client.User.Get("octocat")
+        );
+
+        (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(
+            timeout
+        );
+
+        Assert.Equal(
+            StatusCodes.Status504GatewayTimeout,
+            httpContext.Response.StatusCode
+        );
+        Assert.NotNull(written);
+        Assert.Equal(StatusCodes.Status504GatewayTimeout, written.ProblemDetails.Status);
+        Assert.Equal(
+            "GitHub API did not respond in time.",
+            written.ProblemDetails.Detail
+        );
+        Assert.False(httpContext.Response.Headers.ContainsKey("Retry-After"));
+    }
+
+    [Fact]
+    public async Task CancellationThatIsNotATimeoutReturns500()
+    {
+        (HttpContext httpContext, _) = await HandleAsync(new TaskCanceledException());
+
+        Assert.Equal(
+            StatusCodes.Status500InternalServerError,
+            httpContext.Response.StatusCode
+        );
+    }
+
+    [Fact]
     public async Task UnknownExceptionReturns500()
     {
         (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(

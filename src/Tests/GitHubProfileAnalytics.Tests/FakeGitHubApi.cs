@@ -33,6 +33,9 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
     /// <summary>Number of events the user has performed.</summary>
     public int EventCount { get; init; }
 
+    /// <summary>Leaves every request unanswered until the client gives up.</summary>
+    public bool NeverResponds { get; init; }
+
     /// <summary>Absolute URLs of the requests received so far.</summary>
     public IReadOnlyCollection<string> Requests => _requests;
 
@@ -49,13 +52,18 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         );
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(
+    protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken
     )
     {
         Uri uri = request.RequestUri!;
         _requests.Enqueue(uri.AbsoluteUri);
+
+        if (NeverResponds)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
 
         HttpResponseMessage response = new(HttpStatusCode.OK)
         {
@@ -69,7 +77,7 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
             : UserJson;
 
         response.Content = new StringContent(json, Encoding.UTF8, "application/json");
-        return Task.FromResult(response);
+        return response;
     }
 
     private static object Repository(int number)

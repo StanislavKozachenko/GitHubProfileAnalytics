@@ -23,6 +23,10 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
             or AbuseException => StatusCodes.Status503ServiceUnavailable,
             // HttpRequestException: GitHub could not be reached at all
             ApiException or HttpRequestException => StatusCodes.Status502BadGateway,
+            // HttpClient reports its timeout as a cancellation caused by a
+            // TimeoutException. Nothing else in the application calls out over HTTP.
+            TaskCanceledException { InnerException: TimeoutException } =>
+                StatusCodes.Status504GatewayTimeout,
             _ => StatusCodes.Status500InternalServerError,
         };
 
@@ -55,6 +59,8 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
                         StatusCodes.Status503ServiceUnavailable =>
                             "GitHub API rate limit exceeded. Try again later.",
                         StatusCodes.Status502BadGateway => "GitHub API request failed.",
+                        StatusCodes.Status504GatewayTimeout =>
+                            "GitHub API did not respond in time.",
                         _ => null,
                     },
                 },
