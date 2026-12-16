@@ -17,11 +17,11 @@ public sealed class AppDbContextFactoryTests : IDisposable
     [Fact]
     public void ConnectionStringIsReadFromEnvironmentVariable()
     {
-        const string ConnectionString = "Host=from-environment;Database=analytics";
-        Environment.SetEnvironmentVariable(Variable, ConnectionString);
+        const string connectionString = "Host=from-environment;Database=analytics";
+        Environment.SetEnvironmentVariable(Variable, connectionString);
 
         using AppDbContext context = new AppDbContextFactory().CreateDbContext([]);
 
-        Assert.Equal(ConnectionString, context.Database.GetConnectionString());
+        Assert.Equal(connectionString, context.Database.GetConnectionString());
     }
 }
