@@ -40,9 +40,9 @@ public sealed class GitHubPaginationTests
                 "https://api.github.com/users/octocat/repos?per_page=100",
                 "https://api.github.com/users/octocat/repos?per_page=100&page=2",
                 "https://api.github.com/users/octocat/repos?per_page=100&page=3",
-                "https://api.github.com/users/octocat/events?per_page=100",
-                "https://api.github.com/users/octocat/events?per_page=100&page=2",
-                "https://api.github.com/users/octocat/events?per_page=100&page=3",
+                "https://api.github.com/users/octocat/events/public?per_page=100",
+                "https://api.github.com/users/octocat/events/public?per_page=100&page=2",
+                "https://api.github.com/users/octocat/events/public?per_page=100&page=3",
             ],
             requests
         );
@@ -64,5 +64,18 @@ public sealed class GitHubPaginationTests
         Assert.Equal(events, analytics.Activity.TotalEvents);
         // The fake gives every repository one star.
         Assert.Equal(repositories, analytics.Repositories.TotalStars);
+    }
+
+    [Fact]
+    public async Task PrivateEventsOfTheTokenOwnerAreNotCounted()
+    {
+        using var gitHub = new FakeGitHubApi { EventCount = 2, PrivateEventCount = 3 };
+        GitHubClient client = gitHub.CreateClient();
+        var sut = new AnalyticsService(new GitHubService(client), client);
+
+        GitHubAnalyticsDto analytics = await sut.GetAnalyticsAsync("octocat");
+
+        Assert.Equal(2, analytics.Activity.TotalEvents);
+        Assert.Equal(2, Assert.Single(analytics.ContributionGraph).Count);
     }
 }
