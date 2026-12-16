@@ -36,13 +36,8 @@ builder
     );
 
 builder.Services.AddSingleton<IGitHubClient>(sp =>
-{
-    string token = sp.GetRequiredService<IConfiguration>().GetRequired("GitHub:Token");
-    return new GitHubClient(new ProductHeaderValue("GitHubProfileAnalytics"))
-    {
-        Credentials = new Credentials(token),
-    };
-});
+    GitHubClientFactory.Create(sp.GetRequiredService<IConfiguration>())
+);
 
 builder.Services.AddScoped<IGitHubService, GitHubService>();
 builder.Services.AddScoped<IProfileCacheService, ProfileCacheService>();

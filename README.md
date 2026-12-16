@@ -47,6 +47,7 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `Jwt:Issuer` | JWT issuer claim |
 | `Jwt:Audience` | JWT audience claim |
 | `GitHub:Token` | GitHub personal access token; the application refuses to start without it |
+| `GitHub:TimeoutSeconds` | How long a single request to GitHub may take before the API answers `504` (optional, default `15`) |
 | `ProfileCache:TtlHours` | How long a fetched profile is served from the database cache (optional, default `1`) |
 | `AnalyticsCache:TtlHours` | How long computed analytics are served from the database cache (optional, default `1`) |
 | `Auth:MinPasswordLength` | Minimum password length accepted on registration (optional, default `1`; a higher value such as `8` is recommended) |
