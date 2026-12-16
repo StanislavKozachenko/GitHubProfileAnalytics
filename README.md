@@ -64,7 +64,8 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `POST` | `/api/auth/register` | Create an account, returns an access/refresh token pair (`400` if the email or password is invalid, `409` if the email is taken) |
 | `POST` | `/api/auth/login` | Exchange email and password for a token pair |
 | `POST` | `/api/auth/refresh` | Exchange a refresh token for a new token pair |
-| `GET` | `/api/github/{username}` | GitHub profile of a user |
+| `GET` | `/api/github/users/{username}` | GitHub profile of a user |
+| `GET` | `/api/github/{username}` | The same; cannot look up the users named `history` and `compare`, whose names are endpoints |
 | `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first; `limit` must be between 1 and 1000 (`400` otherwise), default 100 |
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph; only public activity is counted |

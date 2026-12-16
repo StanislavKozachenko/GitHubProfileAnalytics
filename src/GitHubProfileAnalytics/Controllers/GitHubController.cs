@@ -19,7 +19,10 @@ public class GitHubController(
 {
     public const int MaxHistoryLimit = 1000;
 
+    // The second route also reaches the users named "history" and "compare", whose
+    // names are taken by other endpoints in the first one.
     [HttpGet("{username}")]
+    [HttpGet("users/{username}")]
     public async Task<ActionResult<GitHubProfileDto>> GetProfile(string username)
     {
         string? userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
