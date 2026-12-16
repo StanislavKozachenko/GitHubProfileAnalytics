@@ -94,7 +94,7 @@ Errors are returned as [problem details](https://www.rfc-editor.org/rfc/rfc9457)
 
 ## Upgrading
 
-The application does not apply database migrations on startup. After updating, apply them before starting the new version (uses the `ConnectionStrings:DefaultConnection` user secret):
+The application does not apply database migrations on startup. After updating, apply them before starting the new version (the connection string is taken from the `ConnectionStrings__DefaultConnection` environment variable or, if it is not set, from the `ConnectionStrings:DefaultConnection` user secret):
 
 ```bash
 cd src/GitHubProfileAnalytics

@@ -1,0 +1,27 @@
+using GitHubProfileAnalytics.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace GitHubProfileAnalytics.Tests;
+
+public sealed class AppDbContextFactoryTests : IDisposable
+{
+    private const string Variable = "ConnectionStrings__DefaultConnection";
+
+    private readonly string? _original = Environment.GetEnvironmentVariable(Variable);
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable(Variable, _original);
+    }
+
+    [Fact]
+    public void ConnectionStringIsReadFromEnvironmentVariable()
+    {
+        const string connectionString = "Host=from-environment;Database=analytics";
+        Environment.SetEnvironmentVariable(Variable, connectionString);
+
+        using AppDbContext context = new AppDbContextFactory().CreateDbContext([]);
+
+        Assert.Equal(connectionString, context.Database.GetConnectionString());
+    }
+}
