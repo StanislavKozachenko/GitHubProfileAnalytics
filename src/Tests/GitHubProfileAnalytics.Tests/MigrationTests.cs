@@ -15,7 +15,9 @@ public sealed class MigrationTests
     [Fact]
     public async Task MigrateOnFreshDatabaseSucceeds()
     {
-        await using PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres")
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(
+            DatabaseFixture.PostgresImage
+        )
             .WithDatabase("testdb")
             .WithUsername("postgres")
             .WithPassword("postgres")
@@ -38,7 +40,9 @@ public sealed class MigrationTests
     [Fact]
     public async Task MigrateIsIdempotent()
     {
-        await using PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres")
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(
+            DatabaseFixture.PostgresImage
+        )
             .WithDatabase("testdb")
             .WithUsername("postgres")
             .WithPassword("postgres")
@@ -62,7 +66,9 @@ public sealed class MigrationTests
     [Fact]
     public async Task NoPendingMigrationsAfterMigrate()
     {
-        await using PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres")
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(
+            DatabaseFixture.PostgresImage
+        )
             .WithDatabase("testdb")
             .WithUsername("postgres")
             .WithPassword("postgres")
@@ -85,7 +91,9 @@ public sealed class MigrationTests
     [Fact]
     public async Task RefreshTokensIssuedBeforeHashingKeepWorkingAfterMigration()
     {
-        await using PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres")
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(
+            DatabaseFixture.PostgresImage
+        )
             .WithDatabase("testdb")
             .WithUsername("postgres")
             .WithPassword("postgres")

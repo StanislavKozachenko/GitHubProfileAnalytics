@@ -27,11 +27,15 @@ dotnet user-secrets set "Jwt:Issuer" "GitHubProfileAnalytics"
 dotnet user-secrets set "Jwt:Audience" "GitHubProfileAnalytics"
 dotnet user-secrets set "GitHub:Token" "<your-github-pat>"
 
-# 3. Run
+# 3. Create the database tables
+dotnet tool install --global dotnet-ef   # once
+dotnet ef database update
+
+# 4. Run
 dotnet run
 ```
 
-The API is available at `https://localhost:7038` (or `http://localhost:5270`).
+The API is available at `http://localhost:5270`; `dotnet run --launch-profile https` serves `https://localhost:7038` as well (needs a trusted development certificate: `dotnet dev-certs https --trust`).
 Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 
 ## Configuration
@@ -62,7 +66,7 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `GET` | `/api/github/{username}` | GitHub profile of a user |
 | `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first; `limit` must be between 1 and 1000 (`400` otherwise), default 100 |
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
-| `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph |
+| `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph; only public activity is counted |
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 
@@ -90,7 +94,7 @@ Errors are returned as [problem details](https://www.rfc-editor.org/rfc/rfc9457)
 
 ## Upgrading
 
-The application does not apply database migrations on startup. After updating, apply them before starting the new version (uses the `ConnectionStrings:DefaultConnection` user secret):
+The application does not apply database migrations on startup. After updating, apply them before starting the new version (the connection string is taken from the `ConnectionStrings__DefaultConnection` environment variable or, if it is not set, from the `ConnectionStrings:DefaultConnection` user secret):
 
 ```bash
 cd src/GitHubProfileAnalytics
