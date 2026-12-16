@@ -7,6 +7,8 @@ public static class ConfigurationExtensions
     // HMAC-SHA256 needs a key of at least 256 bits.
     public const int MinJwtKeyBytes = 32;
 
+    public const int DefaultGitHubTimeoutSeconds = 15;
+
     public static string GetRequired(this IConfiguration configuration, string key)
     {
         string? value = configuration[key];
@@ -38,14 +40,29 @@ public static class ConfigurationExtensions
         _ = configuration.GetRequired("Jwt:Audience");
     }
 
+    /// <summary>How long a single request to GitHub may take.</summary>
+    public static TimeSpan GetGitHubTimeout(this IConfiguration configuration)
+    {
+        int seconds = configuration.GetValue(
+            "GitHub:TimeoutSeconds",
+            DefaultGitHubTimeoutSeconds
+        );
+        return seconds > 0
+            ? TimeSpan.FromSeconds(seconds)
+            : throw new InvalidOperationException(
+                "GitHub:TimeoutSeconds must be greater than 0"
+            );
+    }
+
     /// <summary>
     /// Throws when a setting without which the application cannot serve requests is
-    /// missing.
+    /// missing or unusable.
     /// </summary>
     public static void ValidateRequiredSettings(this IConfiguration configuration)
     {
         configuration.ValidateJwtSettings();
         _ = configuration.GetRequired("GitHub:Token");
+        _ = configuration.GetGitHubTimeout();
         _ = configuration.GetRequired("ConnectionStrings:DefaultConnection");
     }
 }
