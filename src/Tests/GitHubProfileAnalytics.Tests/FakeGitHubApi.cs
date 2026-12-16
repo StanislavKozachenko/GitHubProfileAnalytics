@@ -30,8 +30,14 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
     /// <summary>Number of repositories the user has.</summary>
     public int RepositoryCount { get; init; }
 
-    /// <summary>Number of events the user has performed.</summary>
+    /// <summary>Number of public events the user has performed.</summary>
     public int EventCount { get; init; }
+
+    /// <summary>
+    /// Number of events in private repositories. GitHub includes them in the
+    /// "/events" list when the token belongs to the requested user.
+    /// </summary>
+    public int PrivateEventCount { get; init; }
 
     /// <summary>Leaves every request unanswered until the client gives up.</summary>
     public bool NeverResponds { get; init; }
@@ -72,8 +78,10 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         string json =
             uri.AbsolutePath.EndsWith("/repos", StringComparison.Ordinal)
                 ? Page(uri, RepositoryCount, response, Repository)
-            : uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal)
+            : uri.AbsolutePath.EndsWith("/events/public", StringComparison.Ordinal)
                 ? Page(uri, EventCount, response, Event)
+            : uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal)
+                ? Page(uri, EventCount + PrivateEventCount, response, Event)
             : UserJson;
 
         response.Content = new StringContent(json, Encoding.UTF8, "application/json");

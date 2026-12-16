@@ -65,4 +65,17 @@ public sealed class GitHubPaginationTests
         // The fake gives every repository one star.
         Assert.Equal(repositories, analytics.Repositories.TotalStars);
     }
+
+    [Fact]
+    public async Task PrivateEventsOfTheTokenOwnerAreNotCounted()
+    {
+        using var gitHub = new FakeGitHubApi { EventCount = 2, PrivateEventCount = 3 };
+        GitHubClient client = gitHub.CreateClient();
+        var sut = new AnalyticsService(new GitHubService(client), client);
+
+        GitHubAnalyticsDto analytics = await sut.GetAnalyticsAsync("octocat");
+
+        Assert.Equal(2, analytics.Activity.TotalEvents);
+        Assert.Equal(2, Assert.Single(analytics.ContributionGraph).Count);
+    }
 }
