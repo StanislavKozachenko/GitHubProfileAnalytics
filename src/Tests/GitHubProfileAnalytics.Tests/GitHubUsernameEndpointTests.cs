@@ -49,6 +49,8 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
                             ["Jwt:Issuer"] = JwtIssuer,
                             ["Jwt:Audience"] = JwtAudience,
                             ["GitHub:Token"] = "test-token",
+                            ["ConnectionStrings:DefaultConnection"] =
+                                fixture.ConnectionString,
                         }
                     )
             );

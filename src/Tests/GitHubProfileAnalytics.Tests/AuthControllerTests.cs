@@ -40,6 +40,8 @@ public sealed class AuthControllerTests(DatabaseFixture fixture) : IAsyncLifetim
                             ["Jwt:Issuer"] = JwtIssuer,
                             ["Jwt:Audience"] = JwtAudience,
                             ["GitHub:Token"] = "test-token",
+                            ["ConnectionStrings:DefaultConnection"] =
+                                fixture.ConnectionString,
                         }
                     )
             );

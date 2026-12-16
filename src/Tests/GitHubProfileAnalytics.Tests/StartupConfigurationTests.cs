@@ -8,7 +8,11 @@ public sealed class StartupConfigurationTests
 {
     private const string ValidKey = "0123456789abcdef0123456789abcdef";
 
-    private static WebApplicationFactory<Program> CreateFactory(string? jwtKey)
+    private static WebApplicationFactory<Program> CreateFactory(
+        string? jwtKey = ValidKey,
+        string? gitHubToken = "test-token",
+        string? connectionString = "Host=unused"
+    )
     {
         return new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.ConfigureAppConfiguration(
@@ -19,7 +23,8 @@ public sealed class StartupConfigurationTests
                             ["Jwt:Key"] = jwtKey,
                             ["Jwt:Issuer"] = "test-issuer",
                             ["Jwt:Audience"] = "test-audience",
-                            ["GitHub:Token"] = "test-token",
+                            ["GitHub:Token"] = gitHubToken,
+                            ["ConnectionStrings:DefaultConnection"] = connectionString,
                         }
                     )
             )
@@ -53,6 +58,36 @@ public sealed class StartupConfigurationTests
 
         Assert.Contains("Jwt:Key", ex.Message);
         Assert.Contains("32", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void StartupFailsWhenGitHubTokenIsMissing(string? token)
+    {
+        using WebApplicationFactory<Program> factory = CreateFactory(gitHubToken: token);
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
+            factory.CreateClient
+        );
+
+        Assert.Equal("GitHub:Token is not configured", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void StartupFailsWhenConnectionStringIsMissing(string? connectionString)
+    {
+        using WebApplicationFactory<Program> factory = CreateFactory(
+            connectionString: connectionString
+        );
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
+            factory.CreateClient
+        );
+
+        Assert.Equal("ConnectionStrings:DefaultConnection is not configured", ex.Message);
     }
 
     [Fact]

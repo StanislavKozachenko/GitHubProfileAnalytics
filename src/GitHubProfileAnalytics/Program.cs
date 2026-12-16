@@ -59,7 +59,7 @@ builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
 
-app.Configuration.ValidateJwtSettings();
+app.Configuration.ValidateRequiredSettings();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
