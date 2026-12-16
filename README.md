@@ -27,11 +27,15 @@ dotnet user-secrets set "Jwt:Issuer" "GitHubProfileAnalytics"
 dotnet user-secrets set "Jwt:Audience" "GitHubProfileAnalytics"
 dotnet user-secrets set "GitHub:Token" "<your-github-pat>"
 
-# 3. Run
+# 3. Create the database tables
+dotnet tool install --global dotnet-ef   # once
+dotnet ef database update
+
+# 4. Run
 dotnet run
 ```
 
-The API is available at `https://localhost:7038` (or `http://localhost:5270`).
+The API is available at `http://localhost:5270`; `dotnet run --launch-profile https` serves `https://localhost:7038` as well (needs a trusted development certificate: `dotnet dev-certs https --trust`).
 Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 
 ## Configuration
