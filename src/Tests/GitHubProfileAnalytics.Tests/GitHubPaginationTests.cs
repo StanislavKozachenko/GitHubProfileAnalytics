@@ -33,7 +33,7 @@ public sealed class GitHubPaginationTests
             await GetAnalyticsAsync(repositories: 250, events: 300);
 
         Assert.Equal(300, analytics.Activity.TotalEvents);
-        Assert.Equal(7, requests.Count);
+        Assert.Equal(8, requests.Count);
         Assert.Equal(
             [
                 "https://api.github.com/users/octocat",
@@ -43,6 +43,7 @@ public sealed class GitHubPaginationTests
                 "https://api.github.com/users/octocat/events/public?per_page=100",
                 "https://api.github.com/users/octocat/events/public?per_page=100&page=2",
                 "https://api.github.com/users/octocat/events/public?per_page=100&page=3",
+                "https://api.github.com/graphql",
             ],
             requests
         );

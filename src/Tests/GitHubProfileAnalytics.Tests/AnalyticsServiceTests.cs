@@ -19,6 +19,15 @@ public sealed class AnalyticsServiceTests
         IGitHubService gitHubService = Substitute.For<IGitHubService>();
         _ = gitHubService.GetProfileAsync(Arg.Any<string>()).Returns(profile);
 
+        return CreateSut(gitHubService, repos, events);
+    }
+
+    private static AnalyticsService CreateSut(
+        IGitHubService gitHubService,
+        List<Repository> repos,
+        List<Activity> events
+    )
+    {
         IGitHubClient gitHubClient = Substitute.For<IGitHubClient>();
         _ = gitHubClient
             .Repository.GetAllForUser(Arg.Any<string>(), Arg.Any<ApiOptions>())
@@ -50,27 +59,6 @@ public sealed class AnalyticsServiceTests
     {
         var activity = (Activity)RuntimeHelpers.GetUninitializedObject(typeof(Activity));
         Set(activity, "Type", type);
-        Set(activity, "CreatedAt", createdAt ?? DateTimeOffset.UtcNow);
-        return activity;
-    }
-
-    private static Activity CreatePushEvent(
-        int commitCount,
-        DateTimeOffset? createdAt = null
-    )
-    {
-        var commits = Enumerable
-            .Range(0, commitCount)
-            .Select(_ => (Commit)RuntimeHelpers.GetUninitializedObject(typeof(Commit)))
-            .ToList();
-
-        var payload = (PushEventPayload)
-            RuntimeHelpers.GetUninitializedObject(typeof(PushEventPayload));
-        Set(payload, "Commits", commits);
-
-        var activity = (Activity)RuntimeHelpers.GetUninitializedObject(typeof(Activity));
-        Set(activity, "Type", "PushEvent");
-        Set(activity, "Payload", payload);
         Set(activity, "CreatedAt", createdAt ?? DateTimeOffset.UtcNow);
         return activity;
     }
@@ -298,7 +286,7 @@ public sealed class AnalyticsServiceTests
     {
         var events = new List<Activity>
         {
-            CreatePushEvent(commitCount: 0),
+            CreateEvent("PushEvent"),
             CreateEvent("PullRequestEvent"),
             CreateEvent("IssuesEvent"),
         };
@@ -310,18 +298,30 @@ public sealed class AnalyticsServiceTests
     }
 
     [Fact]
-    public async Task SumsCommitsAcrossPushEvents()
+    public async Task CountsCommitsOfTheLast30Days()
     {
-        var events = new List<Activity>
-        {
-            CreatePushEvent(commitCount: 3),
-            CreatePushEvent(commitCount: 2),
-        };
-        AnalyticsService sut = CreateSut(CreateProfile(), [], events);
+        IGitHubService gitHubService = Substitute.For<IGitHubService>();
+        _ = gitHubService.GetProfileAsync("user").Returns(CreateProfile());
+        DateTimeOffset from = default;
+        DateTimeOffset to = default;
+        _ = gitHubService
+            .GetCommitCountAsync(
+                "user",
+                Arg.Do<DateTimeOffset>(value => from = value),
+                Arg.Do<DateTimeOffset>(value => to = value)
+            )
+            .Returns(42);
+        AnalyticsService sut = CreateSut(gitHubService, [], []);
 
         GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
 
-        Assert.Equal(5, result.Activity.Commits);
+        Assert.Equal(42, result.Activity.Commits);
+        Assert.Equal(TimeSpan.FromDays(30), to - from);
+        Assert.InRange(
+            DateTimeOffset.UtcNow - to,
+            TimeSpan.Zero,
+            TimeSpan.FromMinutes(1)
+        );
     }
 
     [Fact]
@@ -331,7 +331,7 @@ public sealed class AnalyticsServiceTests
         {
             CreateEvent("PullRequestEvent"),
             CreateEvent("PullRequestEvent"),
-            CreatePushEvent(commitCount: 0),
+            CreateEvent("PushEvent"),
         };
         AnalyticsService sut = CreateSut(CreateProfile(), [], events);
 

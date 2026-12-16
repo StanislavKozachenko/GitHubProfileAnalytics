@@ -39,6 +39,15 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
     /// </summary>
     public int PrivateEventCount { get; init; }
 
+    /// <summary>Answer to GraphQL requests; no commits by default.</summary>
+    public string GraphQLResponse { get; init; } =
+        /*lang=json,strict*/"""{"data":{"user":{"contributionsCollection":{"totalCommitContributions":0,"commitContributionsByRepository":[]}}}}""";
+
+    public HttpStatusCode GraphQLStatus { get; init; } = HttpStatusCode.OK;
+
+    /// <summary>Body of the last GraphQL request.</summary>
+    public string? GraphQLRequest { get; private set; }
+
     /// <summary>Leaves every request unanswered until the client gives up.</summary>
     public bool NeverResponds { get; init; }
 
@@ -75,6 +84,28 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         {
             RequestMessage = request,
         };
+
+        if (uri.AbsolutePath == "/graphql")
+        {
+            GraphQLRequest = await request.Content!.ReadAsStringAsync(cancellationToken);
+            response.StatusCode = GraphQLStatus;
+            response.Headers.Add("X-RateLimit-Limit", "5000");
+            response.Headers.Add("X-RateLimit-Remaining", "0");
+            response.Headers.Add(
+                "X-RateLimit-Reset",
+                DateTimeOffset
+                    .UtcNow.AddMinutes(10)
+                    .ToUnixTimeSeconds()
+                    .ToString(CultureInfo.InvariantCulture)
+            );
+            response.Content = new StringContent(
+                GraphQLResponse,
+                Encoding.UTF8,
+                "application/json"
+            );
+            return response;
+        }
+
         string json =
             uri.AbsolutePath.EndsWith("/repos", StringComparison.Ordinal)
                 ? Page(uri, RepositoryCount, response, Repository)
