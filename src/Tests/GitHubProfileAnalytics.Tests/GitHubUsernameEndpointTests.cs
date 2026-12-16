@@ -243,4 +243,24 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
             _gitHub.Requests
         );
     }
+
+    // /api/github/history and /api/github/compare are endpoints of their own, so
+    // these two logins can be looked up only under /api/github/users.
+    [Theory]
+    [InlineData("history")]
+    [InlineData("compare")]
+    [InlineData("octocat")]
+    public async Task ProfileIsServedUnderUsers(string username)
+    {
+        HttpClient client = CreateAuthorizedClient();
+
+        HttpResponseMessage response = await client.GetAsync(
+            $"/api/github/users/{username}"
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([$"https://api.github.com/users/{username}"], _gitHub.Requests);
+        await using AppDbContext db = CreateDbContext();
+        Assert.Equal(username, (await db.SearchHistories.SingleAsync()).GitHubUserName);
+    }
 }
