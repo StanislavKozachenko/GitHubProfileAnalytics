@@ -52,10 +52,17 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `AnalyticsCache:TtlHours` | How long computed analytics are served from the database cache (optional, default `1`) |
 | `Auth:MinPasswordLength` | Minimum password length accepted on registration (optional, default `1`; a higher value such as `8` is recommended) |
 | `ComparisonCache:TtlHours` | How long a comparison result is kept in memory (optional, default `1`) |
+| `AuthRateLimit:PermitLimit` | How many requests to `/api/auth/*` one client may send per window (optional, default `20`; `0` turns the limit off) |
+| `AuthRateLimit:WindowSeconds` | Length of that window (optional, default `60`) |
+| `ReverseProxy:KnownProxies` | List of IP addresses and networks (`10.0.0.0/8`) of reverse proxies in front of the application (optional) |
 
 Setting a cache TTL to `0` disables that cache.
 
 In production set these as environment variables using `__` as separator (e.g. `ConnectionStrings__DefaultConnection`).
+
+### Behind a reverse proxy
+
+Requests to `/api/auth/*` are limited per client address (per `/64` network for IPv6). Behind a reverse proxy that address is the one of the proxy, so all clients would share one limit. List the proxy in `ReverseProxy:KnownProxies`, e.g. `ReverseProxy__KnownProxies__0=172.18.0.0/16`; the client address is then taken from its `X-Forwarded-For` header. The header is ignored when it comes from any other address, because clients can send it too. A proxy on the same machine that connects through `localhost` is recognized without configuration.
 
 ## API
 
@@ -73,6 +80,8 @@ In production set these as environment variables using `__` as separator (e.g. `
 `activity` and the contribution graph describe the past 30 days. Events are taken from the list GitHub provides, which holds at most 300 of them. `activity.commits` is the number of commits GitHub credits to the user on the contribution graph of the profile page (mainly commits to the default branch, public repositories only); it is `0` for organizations and apps. Commits make up 25% of the comparison score.
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
+
+Requests to `/api/auth/*` above the limit (by default 20 per minute and client, all three endpoints together) are answered with `429` and a `Retry-After` header.
 
 Emails are case-insensitive and are stored trimmed and lower-cased. Registration rejects a malformed email, a blank password, a password shorter than `Auth:MinPasswordLength` and a password longer than 72 bytes (the part BCrypt would silently ignore).
 
@@ -113,6 +122,7 @@ Version-specific notes:
 - **Next release** — a username that cannot be a GitHub login is answered with `400` instead of `404`.
 - **Next release** — `activity.commits` is no longer always `0`: it is the number of commits of the past 30 days, taken from the GitHub GraphQL API. Comparison scores change accordingly. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
 - **Next release** — migration `AddCacheAndHistoryIndexes` removes duplicate rows from `ProfileCaches` and `AnalyticsCaches`, keeping the newest row of each username, and adds a unique index to both tables and an index to `SearchHistories`. Apply it before starting the new version, which cannot store cache entries without the unique indexes. Writing to these tables waits while the migration runs.
+- **Next release** — `/api/auth/*` is limited to 20 requests per minute and client address and answers `429` above that. If the application runs behind a reverse proxy, set `ReverseProxy:KnownProxies`; otherwise all clients share one limit.
 - **1.5.0** — the application no longer starts when `Jwt:Key` is missing, empty or shorter than 32 bytes, or when `Jwt:Issuer` or `Jwt:Audience` is empty; check the configuration before deploying. `GET /api/github/history` rejects `limit` above 1000 with `400`.
 - **1.5.0** — migration `HashRefreshTokens` replaces stored refresh tokens with their SHA-256 hashes. Tokens that were already issued keep working, nobody has to log in again. Instances of an older version that are still running during the rollout cannot refresh tokens until they are replaced (clients get `401` and have to log in again), so apply the migration and switch versions together. Rolling the migration back deletes all refresh tokens.
 - **1.4.0** — migration `AddUniqueUserEmailIndex` adds a unique index on `Users.Email`. It fails if the table contains two rows with exactly the same email; find them with `SELECT "Email" FROM "Users" GROUP BY "Email" HAVING count(*) > 1` and remove the duplicates first. The new optional setting `Auth:MinPasswordLength` defaults to `1`.

@@ -49,12 +49,16 @@ builder.Services.AddScoped<ISearchHistoryService, SearchHistoryService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
+builder.Services.AddAuthRateLimiting();
+
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 WebApplication app = builder.Build();
 
 app.Configuration.ValidateRequiredSettings();
+
+app.UseClientAddress();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -72,6 +76,8 @@ else
 app.UseHttpsRedirection();
 
 app.UseRouting();
+
+app.UseRateLimiter();
 
 app.UseAuthentication();
 
