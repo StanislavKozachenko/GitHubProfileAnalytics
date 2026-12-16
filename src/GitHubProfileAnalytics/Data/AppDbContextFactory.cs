@@ -9,6 +9,7 @@ public class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
     {
         IConfigurationRoot configuration = new ConfigurationBuilder()
             .AddUserSecrets<AppDbContextFactory>()
+            .AddEnvironmentVariables()
             .Build();
 
         DbContextOptions<AppDbContext> options =
