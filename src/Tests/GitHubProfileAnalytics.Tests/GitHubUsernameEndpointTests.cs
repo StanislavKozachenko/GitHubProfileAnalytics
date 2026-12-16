@@ -151,13 +151,13 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
     [InlineData("/api/github/compare?users=../user,octocat")]
     [InlineData("/api/github/compare?users=octocat,../orgs/acme")]
     [InlineData("/api/github/compare?users=..,octocat")]
-    public async Task UnsafeUsernameReturns404WithoutCallingGitHub(string url)
+    public async Task UnsafeUsernameReturns400WithoutCallingGitHub(string url)
     {
         HttpClient client = CreateAuthorizedClient();
 
         HttpResponseMessage response = await client.GetAsync(url);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(_gitHub.Requests);
 
         await using AppDbContext db = CreateDbContext();
@@ -213,8 +213,8 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
         HttpResponseMessage profile = await client.GetAsync("/api/github/..%5Cuser");
         HttpResponseMessage analytics = await client.GetAsync("/api/analytics/..%5Cuser");
 
-        Assert.Equal(HttpStatusCode.NotFound, profile.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, analytics.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, profile.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, analytics.StatusCode);
     }
 
     [Theory]

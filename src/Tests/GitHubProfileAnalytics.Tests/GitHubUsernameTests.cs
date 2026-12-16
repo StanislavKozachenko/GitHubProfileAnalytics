@@ -54,13 +54,13 @@ public sealed class GitHubUsernameTests
     [Fact]
     public void EnsureValidThrowsForUnsafeUsername()
     {
-        GitHubUserNotFoundException exception =
-            Assert.Throws<GitHubUserNotFoundException>(() =>
+        InvalidGitHubUsernameException exception =
+            Assert.Throws<InvalidGitHubUsernameException>(() =>
                 GitHubUsername.EnsureValid("../user")
             );
 
         // The message must not echo the input: it ends up in logs.
-        Assert.Equal("GitHub user does not exist", exception.Message);
+        Assert.Equal("Not a valid GitHub username", exception.Message);
     }
 
     [Theory]
@@ -70,7 +70,7 @@ public sealed class GitHubUsernameTests
         using var gitHub = new FakeGitHubApi();
         var sut = new GitHubService(gitHub.CreateClient());
 
-        _ = await Assert.ThrowsAsync<GitHubUserNotFoundException>(() =>
+        _ = await Assert.ThrowsAsync<InvalidGitHubUsernameException>(() =>
             sut.GetProfileAsync(username)
         );
 
@@ -85,7 +85,7 @@ public sealed class GitHubUsernameTests
         GitHubClient client = gitHub.CreateClient();
         var sut = new AnalyticsService(new GitHubService(client), client);
 
-        _ = await Assert.ThrowsAsync<GitHubUserNotFoundException>(() =>
+        _ = await Assert.ThrowsAsync<InvalidGitHubUsernameException>(() =>
             sut.GetAnalyticsAsync(username)
         );
 
