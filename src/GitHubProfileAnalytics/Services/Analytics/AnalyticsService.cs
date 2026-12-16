@@ -66,8 +66,13 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
             languages
         );
 
+        // Public events only: the unrestricted list also contains private events when
+        // the configured token belongs to the requested user.
         IReadOnlyList<Activity> events =
-            await gitHubClient.Activity.Events.GetAllUserPerformed(username, LargestPage);
+            await gitHubClient.Activity.Events.GetAllUserPerformedPublic(
+                username,
+                LargestPage
+            );
 
         var activityMetrics = new ActivityMetrics(
             events.Count,

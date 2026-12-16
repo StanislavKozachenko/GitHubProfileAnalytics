@@ -62,7 +62,7 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `GET` | `/api/github/{username}` | GitHub profile of a user |
 | `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first; `limit` must be between 1 and 1000 (`400` otherwise), default 100 |
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
-| `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph |
+| `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph; only public activity is counted |
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 

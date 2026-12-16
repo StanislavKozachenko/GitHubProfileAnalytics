@@ -40,9 +40,9 @@ public sealed class GitHubPaginationTests
                 "https://api.github.com/users/octocat/repos?per_page=100",
                 "https://api.github.com/users/octocat/repos?per_page=100&page=2",
                 "https://api.github.com/users/octocat/repos?per_page=100&page=3",
-                "https://api.github.com/users/octocat/events?per_page=100",
-                "https://api.github.com/users/octocat/events?per_page=100&page=2",
-                "https://api.github.com/users/octocat/events?per_page=100&page=3",
+                "https://api.github.com/users/octocat/events/public?per_page=100",
+                "https://api.github.com/users/octocat/events/public?per_page=100&page=2",
+                "https://api.github.com/users/octocat/events/public?per_page=100&page=3",
             ],
             requests
         );
