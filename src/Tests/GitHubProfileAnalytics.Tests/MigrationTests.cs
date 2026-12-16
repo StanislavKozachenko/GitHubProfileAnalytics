@@ -145,4 +145,71 @@ public sealed class MigrationTests
 
         Assert.NotNull(result);
     }
+
+    [Fact]
+    public async Task DuplicateCacheRowsAreReducedToTheNewest()
+    {
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(
+            DatabaseFixture.PostgresImage
+        )
+            .WithDatabase("testdb")
+            .WithUsername("postgres")
+            .WithPassword("postgres")
+            .Build();
+        await postgres.StartAsync();
+
+        await using AppDbContext db = new(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(postgres.GetConnectionString())
+                .Options
+        );
+
+        await db.GetService<IMigrator>().MigrateAsync("HashRefreshTokens");
+        // "same-time" has two rows with the same age, either may stay.
+        _ = await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO "ProfileCaches" ("Id", "GitHubUserName", "Data", "CachedAt")
+            VALUES
+                (gen_random_uuid(), 'duplicated', 'old', '2026-12-01T10:00:00Z'),
+                (gen_random_uuid(), 'duplicated', 'newest', '2026-12-01T12:00:00Z'),
+                (gen_random_uuid(), 'duplicated', 'middle', '2026-12-01T11:00:00Z'),
+                (gen_random_uuid(), 'same-time', 'either', '2026-12-01T10:00:00Z'),
+                (gen_random_uuid(), 'same-time', 'either', '2026-12-01T10:00:00Z'),
+                (gen_random_uuid(), 'single', 'single', '2026-11-01T10:00:00Z');
+            INSERT INTO "AnalyticsCaches" ("Id", "GitHubUserName", "Data", "CachedAt")
+            SELECT "Id", "GitHubUserName", "Data", "CachedAt" FROM "ProfileCaches";
+            """
+        );
+
+        // Looking up the same name repeatedly is normal in the history.
+        _ = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO "SearchHistories" ("Id", "UserId", "GitHubUserName", "SearchedAt")
+            SELECT gen_random_uuid(), {Guid.NewGuid()}, 'duplicated', '2026-12-01T10:00:00Z'
+            FROM generate_series(1, 3);
+            """
+        );
+
+        await db.Database.MigrateAsync();
+
+        (string, string)[] expected =
+        [
+            ("duplicated", "newest"),
+            ("same-time", "either"),
+            ("single", "single"),
+        ];
+        Assert.Equal(
+            expected,
+            (await db.ProfileCaches.OrderBy(c => c.GitHubUserName).ToListAsync()).Select(
+                c => (c.GitHubUserName, c.Data)
+            )
+        );
+        Assert.Equal(
+            expected,
+            (
+                await db.AnalyticsCaches.OrderBy(c => c.GitHubUserName).ToListAsync()
+            ).Select(c => (c.GitHubUserName, c.Data))
+        );
+        Assert.Equal(3, await db.SearchHistories.CountAsync());
+    }
 }

@@ -38,22 +38,19 @@ public class ProfileCacheService(
 
         GitHubProfileDto profile = await gitHubService.GetProfileAsync(username);
 
-        // Deleted by key instead of through a loaded entity, so that a concurrent
-        // refresh of the same entry does not fail with a concurrency exception.
-        _ = await context
-            .ProfileCaches.Where(p => p.GitHubUserName == cacheKey)
-            .ExecuteDeleteAsync();
+        string data = JsonSerializer.Serialize(profile);
 
-        _ = context.ProfileCaches.Add(
-            new ProfileCache(
-                Guid.NewGuid(),
-                cacheKey,
-                JsonSerializer.Serialize(profile),
-                DateTimeOffset.UtcNow
-            )
+        // A single statement, so that concurrent refreshes of the same entry neither
+        // fail nor leave duplicates.
+        _ = await context.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO "ProfileCaches" ("Id", "GitHubUserName", "Data", "CachedAt")
+            VALUES ({Guid.NewGuid()}, {cacheKey}, {data}, {DateTimeOffset.UtcNow})
+            ON CONFLICT ("GitHubUserName")
+            DO UPDATE SET "Data" = EXCLUDED."Data", "CachedAt" = EXCLUDED."CachedAt"
+            """
         );
 
-        _ = await context.SaveChangesAsync();
         return profile;
     }
 }

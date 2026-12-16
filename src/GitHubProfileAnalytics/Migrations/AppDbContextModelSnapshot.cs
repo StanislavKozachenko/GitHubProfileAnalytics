@@ -17,7 +17,7 @@ namespace GitHubProfileAnalytics.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -41,6 +41,9 @@ namespace GitHubProfileAnalytics.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("GitHubUserName")
+                        .IsUnique();
+
                     b.ToTable("AnalyticsCaches");
                 });
 
@@ -62,6 +65,9 @@ namespace GitHubProfileAnalytics.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("GitHubUserName")
+                        .IsUnique();
 
                     b.ToTable("ProfileCaches");
                 });
@@ -116,6 +122,8 @@ namespace GitHubProfileAnalytics.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("UserId", "SearchedAt");
 
                     b.ToTable("SearchHistories");
                 });

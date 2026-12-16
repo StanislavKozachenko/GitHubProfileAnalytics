@@ -22,5 +22,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .Property(rt => rt.TokenHash)
             .HasColumnName("Token");
         _ = modelBuilder.Entity<RefreshToken>().HasIndex(rt => rt.TokenHash).IsUnique();
+
+        _ = modelBuilder
+            .Entity<ProfileCache>()
+            .HasIndex(p => p.GitHubUserName)
+            .IsUnique();
+        _ = modelBuilder
+            .Entity<AnalyticsCache>()
+            .HasIndex(a => a.GitHubUserName)
+            .IsUnique();
+
+        // Covers the filter and the order of the history query.
+        _ = modelBuilder
+            .Entity<SearchHistory>()
+            .HasIndex(h => new { h.UserId, h.SearchedAt });
     }
 }
