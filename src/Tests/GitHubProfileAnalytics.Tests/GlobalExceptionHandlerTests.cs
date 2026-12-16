@@ -57,16 +57,16 @@ public sealed class GlobalExceptionHandlerTests
     }
 
     [Fact]
-    public async Task GitHubUserNotFoundExceptionReturns404()
+    public async Task InvalidGitHubUsernameExceptionReturns400()
     {
         (HttpContext httpContext, ProblemDetailsContext? written) = await HandleAsync(
-            new GitHubUserNotFoundException()
+            new InvalidGitHubUsernameException()
         );
 
-        Assert.Equal(StatusCodes.Status404NotFound, httpContext.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status400BadRequest, httpContext.Response.StatusCode);
         Assert.NotNull(written);
-        Assert.Equal(StatusCodes.Status404NotFound, written.ProblemDetails.Status);
-        Assert.Null(written.ProblemDetails.Detail);
+        Assert.Equal(StatusCodes.Status400BadRequest, written.ProblemDetails.Status);
+        Assert.Contains("GitHub username", written.ProblemDetails.Detail);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public static class GitHubUsername
     {
         if (!IsValid(username))
         {
-            throw new GitHubUserNotFoundException();
+            throw new InvalidGitHubUsernameException();
         }
     }
 }

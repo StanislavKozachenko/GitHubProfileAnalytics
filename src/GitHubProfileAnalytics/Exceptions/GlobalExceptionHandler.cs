@@ -16,8 +16,8 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
     {
         httpContext.Response.StatusCode = exception switch
         {
-            NotFoundException or GitHubUserNotFoundException =>
-                StatusCodes.Status404NotFound,
+            InvalidGitHubUsernameException => StatusCodes.Status400BadRequest,
+            NotFoundException => StatusCodes.Status404NotFound,
             RateLimitExceededException
             or SecondaryRateLimitExceededException
             or AbuseException => StatusCodes.Status503ServiceUnavailable,
@@ -56,6 +56,9 @@ public sealed class GlobalExceptionHandler(IProblemDetailsService problemDetails
                     Status = httpContext.Response.StatusCode,
                     Detail = httpContext.Response.StatusCode switch
                     {
+                        StatusCodes.Status400BadRequest =>
+                            "A GitHub username can contain only letters, digits, "
+                                + "'-', '_', '[' and ']'.",
                         StatusCodes.Status503ServiceUnavailable =>
                             "GitHub API rate limit exceeded. Try again later.",
                         StatusCodes.Status502BadGateway => "GitHub API request failed.",
