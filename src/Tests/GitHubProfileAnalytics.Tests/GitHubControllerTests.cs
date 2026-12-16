@@ -52,6 +52,8 @@ public sealed class GitHubControllerTests(DatabaseFixture fixture) : IAsyncLifet
                             ["Jwt:Issuer"] = JwtIssuer,
                             ["Jwt:Audience"] = JwtAudience,
                             ["GitHub:Token"] = "test-token",
+                            ["ConnectionStrings:DefaultConnection"] =
+                                fixture.ConnectionString,
                         }
                     )
             );

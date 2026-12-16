@@ -37,4 +37,15 @@ public static class ConfigurationExtensions
         _ = configuration.GetRequired("Jwt:Issuer");
         _ = configuration.GetRequired("Jwt:Audience");
     }
+
+    /// <summary>
+    /// Throws when a setting without which the application cannot serve requests is
+    /// missing.
+    /// </summary>
+    public static void ValidateRequiredSettings(this IConfiguration configuration)
+    {
+        configuration.ValidateJwtSettings();
+        _ = configuration.GetRequired("GitHub:Token");
+        _ = configuration.GetRequired("ConnectionStrings:DefaultConnection");
+    }
 }

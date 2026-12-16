@@ -49,6 +49,8 @@ public sealed class AnalyticsControllerTests(DatabaseFixture fixture) : IAsyncLi
                             ["Jwt:Issuer"] = JwtIssuer,
                             ["Jwt:Audience"] = JwtAudience,
                             ["GitHub:Token"] = "test-token",
+                            ["ConnectionStrings:DefaultConnection"] =
+                                fixture.ConnectionString,
                         }
                     )
             );
