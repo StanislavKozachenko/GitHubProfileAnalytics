@@ -6,12 +6,15 @@ namespace GitHubProfileAnalytics.Tests;
 
 public sealed class DatabaseFixture : IDisposable
 {
+    /// <summary>Same version as in docker-compose.yml.</summary>
+    public const string PostgresImage = "postgres:18";
+
     private readonly PostgreSqlContainer _postgres;
     public string ConnectionString { get; }
 
     public DatabaseFixture()
     {
-        _postgres = new PostgreSqlBuilder("postgres")
+        _postgres = new PostgreSqlBuilder(PostgresImage)
             .WithDatabase("testdb")
             .WithUsername("postgres")
             .WithPassword("postgres")
