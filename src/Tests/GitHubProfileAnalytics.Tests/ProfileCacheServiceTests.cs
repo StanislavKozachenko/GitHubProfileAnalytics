@@ -169,9 +169,9 @@ public sealed class ProfileCacheServiceTests(DatabaseFixture fixture) : IAsyncLi
 
         _ = await sut.GetProfileAsync("testuser");
 
-        ProfileCache updatedEntry = db.ProfileCaches.Single(p =>
-            p.GitHubUserName == "testuser"
-        );
+        ProfileCache updatedEntry = db
+            .ProfileCaches.AsNoTracking()
+            .Single(p => p.GitHubUserName == "testuser");
         Assert.True(updatedEntry.CachedAt > oldCachedAt);
     }
 
@@ -306,11 +306,14 @@ public sealed class ProfileCacheServiceTests(DatabaseFixture fixture) : IAsyncLi
         _ = await gitHubService.Received(1).GetProfileAsync(Arg.Any<string>());
     }
 
-    [Fact]
-    public async Task RefreshSucceedsWhenExpiredEntryIsReplacedConcurrently()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentRefreshesLeaveOneEntry(bool expiredEntryExists)
     {
-        await using (AppDbContext seed = CreateDbContext())
+        if (expiredEntryExists)
         {
+            await using AppDbContext seed = CreateDbContext();
             _ = seed.ProfileCaches.Add(
                 new ProfileCache(
                     Guid.NewGuid(),
@@ -322,39 +325,42 @@ public sealed class ProfileCacheServiceTests(DatabaseFixture fixture) : IAsyncLi
             _ = await seed.SaveChangesAsync();
         }
 
+        // Holds every request between reading the cache and storing the result
+        // until all of them are there.
+        const int requests = 8;
+        int waiting = 0;
+        var allWaiting = new TaskCompletionSource();
         IGitHubService gitHubService = Substitute.For<IGitHubService>();
         _ = gitHubService
             .GetProfileAsync("testuser")
-            .Returns(ProfileDto(login: "testuser", name: "Fresh"));
+            .Returns(async _ =>
+            {
+                if (Interlocked.Increment(ref waiting) == requests)
+                {
+                    allWaiting.SetResult();
+                }
+
+                await allWaiting.Task;
+                return ProfileDto(login: "testuser");
+            });
         IConfiguration config = CreateConfiguration();
 
-        // Another request refreshes the same expired entry while this one is
-        // between reading it and saving its replacement.
-        var concurrentRefresh = new BeforeFirstSaveInterceptor(async () =>
-        {
-            await using AppDbContext other = CreateDbContext();
-            _ = await new ProfileCacheService(
-                other,
-                gitHubService,
-                config
-            ).GetProfileAsync("testuser");
-        });
-        await using AppDbContext db = new(
-            new DbContextOptionsBuilder<AppDbContext>()
-                .UseNpgsql(fixture.ConnectionString)
-                .AddInterceptors(concurrentRefresh)
-                .Options
+        await Task.WhenAll(
+            Enumerable
+                .Range(0, requests)
+                .Select(async request =>
+                {
+                    await using AppDbContext db = CreateDbContext();
+                    _ = await new ProfileCacheService(
+                        db,
+                        gitHubService,
+                        config
+                    ).GetProfileAsync("testuser");
+                })
         );
-        var sut = new ProfileCacheService(db, gitHubService, config);
 
-        GitHubProfileDto result = await sut.GetProfileAsync("testuser");
-
-        Assert.Equal("Fresh", result.Name);
         await using AppDbContext verify = CreateDbContext();
-        Assert.False(
-            await verify.ProfileCaches.AnyAsync(p =>
-                p.CachedAt < DateTimeOffset.UtcNow.AddHours(-1)
-            )
-        );
+        ProfileCache entry = await verify.ProfileCaches.SingleAsync();
+        Assert.True(entry.CachedAt > DateTimeOffset.UtcNow.AddHours(-1));
     }
 }

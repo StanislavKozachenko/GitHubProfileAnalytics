@@ -150,9 +150,9 @@ public sealed class AnalyticsCacheServiceTests(DatabaseFixture fixture) : IAsync
 
         _ = await sut.GetAnalyticsAsync("testuser");
 
-        AnalyticsCache updatedEntry = db.AnalyticsCaches.Single(p =>
-            p.GitHubUserName == "testuser"
-        );
+        AnalyticsCache updatedEntry = db
+            .AnalyticsCaches.AsNoTracking()
+            .Single(p => p.GitHubUserName == "testuser");
         Assert.True(updatedEntry.CachedAt > oldCachedAt);
     }
 
@@ -246,11 +246,14 @@ public sealed class AnalyticsCacheServiceTests(DatabaseFixture fixture) : IAsync
         _ = await analyticsService.Received(1).GetAnalyticsAsync(Arg.Any<string>());
     }
 
-    [Fact]
-    public async Task RefreshSucceedsWhenExpiredEntryIsReplacedConcurrently()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentRefreshesLeaveOneEntry(bool expiredEntryExists)
     {
-        await using (AppDbContext seed = CreateDbContext())
+        if (expiredEntryExists)
         {
+            await using AppDbContext seed = CreateDbContext();
             _ = seed.AnalyticsCaches.Add(
                 new AnalyticsCache(
                     Guid.NewGuid(),
@@ -262,37 +265,42 @@ public sealed class AnalyticsCacheServiceTests(DatabaseFixture fixture) : IAsync
             _ = await seed.SaveChangesAsync();
         }
 
+        // Holds every request between reading the cache and storing the result
+        // until all of them are there.
+        const int requests = 8;
+        int waiting = 0;
+        var allWaiting = new TaskCompletionSource();
         IAnalyticsService analyticsService = Substitute.For<IAnalyticsService>();
-        _ = analyticsService.GetAnalyticsAsync("testuser").Returns(EmptyAnalyticsDto());
+        _ = analyticsService
+            .GetAnalyticsAsync("testuser")
+            .Returns(async _ =>
+            {
+                if (Interlocked.Increment(ref waiting) == requests)
+                {
+                    allWaiting.SetResult();
+                }
+
+                await allWaiting.Task;
+                return EmptyAnalyticsDto();
+            });
         IConfiguration config = CreateConfiguration();
 
-        // Another request refreshes the same expired entry while this one is
-        // between reading it and saving its replacement.
-        var concurrentRefresh = new BeforeFirstSaveInterceptor(async () =>
-        {
-            await using AppDbContext other = CreateDbContext();
-            _ = await new AnalyticsCacheService(
-                other,
-                analyticsService,
-                config
-            ).GetAnalyticsAsync("testuser");
-        });
-        await using AppDbContext db = new(
-            new DbContextOptionsBuilder<AppDbContext>()
-                .UseNpgsql(fixture.ConnectionString)
-                .AddInterceptors(concurrentRefresh)
-                .Options
+        await Task.WhenAll(
+            Enumerable
+                .Range(0, requests)
+                .Select(async request =>
+                {
+                    await using AppDbContext db = CreateDbContext();
+                    _ = await new AnalyticsCacheService(
+                        db,
+                        analyticsService,
+                        config
+                    ).GetAnalyticsAsync("testuser");
+                })
         );
-        var sut = new AnalyticsCacheService(db, analyticsService, config);
 
-        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("testuser");
-
-        Assert.NotNull(result);
         await using AppDbContext verify = CreateDbContext();
-        Assert.False(
-            await verify.AnalyticsCaches.AnyAsync(p =>
-                p.CachedAt < DateTimeOffset.UtcNow.AddHours(-1)
-            )
-        );
+        AnalyticsCache entry = await verify.AnalyticsCaches.SingleAsync();
+        Assert.True(entry.CachedAt > DateTimeOffset.UtcNow.AddHours(-1));
     }
 }

@@ -41,22 +41,19 @@ public class AnalyticsCacheService(
             username
         );
 
-        // Deleted by key instead of through a loaded entity, so that a concurrent
-        // refresh of the same entry does not fail with a concurrency exception.
-        _ = await context
-            .AnalyticsCaches.Where(p => p.GitHubUserName == cacheKey)
-            .ExecuteDeleteAsync();
+        string data = JsonSerializer.Serialize(profileAnalytics);
 
-        _ = context.AnalyticsCaches.Add(
-            new AnalyticsCache(
-                Guid.NewGuid(),
-                cacheKey,
-                JsonSerializer.Serialize(profileAnalytics),
-                DateTimeOffset.UtcNow
-            )
+        // A single statement, so that concurrent refreshes of the same entry neither
+        // fail nor leave duplicates.
+        _ = await context.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO "AnalyticsCaches" ("Id", "GitHubUserName", "Data", "CachedAt")
+            VALUES ({Guid.NewGuid()}, {cacheKey}, {data}, {DateTimeOffset.UtcNow})
+            ON CONFLICT ("GitHubUserName")
+            DO UPDATE SET "Data" = EXCLUDED."Data", "CachedAt" = EXCLUDED."CachedAt"
+            """
         );
 
-        _ = await context.SaveChangesAsync();
         return profileAnalytics;
     }
 }
