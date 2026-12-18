@@ -12,6 +12,10 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     // GitHub, which then returns 30 items per request.
     private static readonly ApiOptions LargestPage = new() { PageSize = 100 };
 
+    // GitHub lists events of the past 30 days. Commits are counted over the same
+    // period, so that all activity metrics describe the same time.
+    private const int ActivityDays = 30;
+
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
         GitHubUsername.EnsureValid(username);
@@ -74,11 +78,17 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
                 LargestPage
             );
 
+        // Push events do not say how many commits were pushed.
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        int commits = await gitHubService.GetCommitCountAsync(
+            username,
+            now.AddDays(-ActivityDays),
+            now
+        );
+
         var activityMetrics = new ActivityMetrics(
             events.Count,
-            events
-                .Where(e => e.Type == "PushEvent")
-                .Sum(e => e.Payload is PushEventPayload p ? p.Commits?.Count ?? 0 : 0),
+            commits,
             events.Count(e => e.Type == "PullRequestEvent"),
             events.Count(e => e.Type == "PullRequestReviewEvent"),
             events.Count(e => e.Type == "IssuesEvent")

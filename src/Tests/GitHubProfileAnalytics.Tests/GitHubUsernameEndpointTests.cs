@@ -239,6 +239,7 @@ public sealed class GitHubUsernameEndpointTests : IAsyncLifetime, IDisposable
                 $"https://api.github.com/users/{name}",
                 $"https://api.github.com/users/{name}/repos?per_page=100",
                 $"https://api.github.com/users/{name}/events/public?per_page=100",
+                "https://api.github.com/graphql",
             ],
             _gitHub.Requests
         );

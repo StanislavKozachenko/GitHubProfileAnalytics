@@ -46,7 +46,7 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `Jwt:Key` | JWT signing key, at least 32 bytes; the application refuses to start without it |
 | `Jwt:Issuer` | JWT issuer claim |
 | `Jwt:Audience` | JWT audience claim |
-| `GitHub:Token` | GitHub personal access token; the application refuses to start without it |
+| `GitHub:Token` | GitHub personal access token, used for the REST and the GraphQL API; the application refuses to start without it |
 | `GitHub:TimeoutSeconds` | How long a single request to GitHub may take before the API answers `504` (optional, default `15`) |
 | `ProfileCache:TtlHours` | How long a fetched profile is served from the database cache (optional, default `1`) |
 | `AnalyticsCache:TtlHours` | How long computed analytics are served from the database cache (optional, default `1`) |
@@ -69,6 +69,8 @@ In production set these as environment variables using `__` as separator (e.g. `
 | `GET` | `/api/github/history?limit=100` | Usernames recently looked up by the current user, newest first; `limit` must be between 1 and 1000 (`400` otherwise), default 100 |
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph; only public activity is counted |
+
+`activity` and the contribution graph describe the past 30 days. Events are taken from the list GitHub provides, which holds at most 300 of them. `activity.commits` is the number of commits GitHub credits to the user on the contribution graph of the profile page (mainly commits to the default branch, public repositories only); it is `0` for organizations and apps. Commits make up 25% of the comparison score.
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 
@@ -109,6 +111,7 @@ Version-specific notes:
 
 - **Next release** — the application no longer starts when `GitHub:Token` or `ConnectionStrings:DefaultConnection` is missing or empty; check the configuration before deploying.
 - **Next release** — a username that cannot be a GitHub login is answered with `400` instead of `404`.
+- **Next release** — `activity.commits` is no longer always `0`: it is the number of commits of the past 30 days, taken from the GitHub GraphQL API. Comparison scores change accordingly. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
 - **1.5.0** — the application no longer starts when `Jwt:Key` is missing, empty or shorter than 32 bytes, or when `Jwt:Issuer` or `Jwt:Audience` is empty; check the configuration before deploying. `GET /api/github/history` rejects `limit` above 1000 with `400`.
 - **1.5.0** — migration `HashRefreshTokens` replaces stored refresh tokens with their SHA-256 hashes. Tokens that were already issued keep working, nobody has to log in again. Instances of an older version that are still running during the rollout cannot refresh tokens until they are replaced (clients get `401` and have to log in again), so apply the migration and switch versions together. Rolling the migration back deletes all refresh tokens.
 - **1.4.0** — migration `AddUniqueUserEmailIndex` adds a unique index on `Users.Email`. It fails if the table contains two rows with exactly the same email; find them with `SELECT "Email" FROM "Users" GROUP BY "Email" HAVING count(*) > 1` and remove the duplicates first. The new optional setting `Auth:MinPasswordLength` defaults to `1`.

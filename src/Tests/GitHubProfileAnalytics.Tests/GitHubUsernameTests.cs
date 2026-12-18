@@ -109,6 +109,7 @@ public sealed class GitHubUsernameTests
                 $"https://api.github.com/users/{username}",
                 $"https://api.github.com/users/{username}/repos?per_page=100",
                 $"https://api.github.com/users/{username}/events/public?per_page=100",
+                "https://api.github.com/graphql",
             ],
             gitHub.Requests
         );
