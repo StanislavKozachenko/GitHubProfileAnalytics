@@ -64,5 +64,6 @@ public static class ConfigurationExtensions
         _ = configuration.GetRequired("GitHub:Token");
         _ = configuration.GetGitHubTimeout();
         _ = configuration.GetRequired("ConnectionStrings:DefaultConnection");
+        configuration.ValidateAuthRateLimit();
     }
 }

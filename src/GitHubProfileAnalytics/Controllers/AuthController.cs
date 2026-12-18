@@ -1,11 +1,14 @@
 using GitHubProfileAnalytics.DTOs.Auth;
+using GitHubProfileAnalytics.Extensions;
 using GitHubProfileAnalytics.Services.Auth;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace GitHubProfileAnalytics.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[EnableRateLimiting(AuthRateLimiting.PolicyName)]
 public class AuthController(IAuthService authService) : ControllerBase
 {
     [HttpPost("register")]
