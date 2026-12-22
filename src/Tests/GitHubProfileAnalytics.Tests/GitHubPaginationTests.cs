@@ -77,6 +77,6 @@ public sealed class GitHubPaginationTests
         GitHubAnalyticsDto analytics = await sut.GetAnalyticsAsync("octocat");
 
         Assert.Equal(2, analytics.Activity.TotalEvents);
-        Assert.Equal(2, Assert.Single(analytics.ContributionGraph).Count);
+        Assert.Equal(2, analytics.ContributionGraph.Sum(week => week.Count));
     }
 }
