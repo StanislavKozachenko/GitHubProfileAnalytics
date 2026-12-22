@@ -55,12 +55,31 @@ public sealed class AnalyticsServiceTests
         return repo;
     }
 
-    private static Activity CreateEvent(string type, DateTimeOffset? createdAt = null)
+    private static Activity CreateEvent(
+        string type,
+        DateTimeOffset? createdAt = null,
+        ActivityPayload? payload = null
+    )
     {
         var activity = (Activity)RuntimeHelpers.GetUninitializedObject(typeof(Activity));
         Set(activity, "Type", type);
         Set(activity, "CreatedAt", createdAt ?? DateTimeOffset.UtcNow);
+        Set(activity, "Payload", payload);
         return activity;
+    }
+
+    private static Activity PullRequestEvent(string action)
+    {
+        var payload = new PullRequestEventPayload();
+        Set(payload, "Action", action);
+        return CreateEvent("PullRequestEvent", payload: payload);
+    }
+
+    private static Activity IssuesEvent(string action)
+    {
+        var payload = new IssueEventPayload();
+        Set(payload, "Action", action);
+        return CreateEvent("IssuesEvent", payload: payload);
     }
 
     private static void Set(object obj, string name, object? value)
@@ -325,12 +344,18 @@ public sealed class AnalyticsServiceTests
     }
 
     [Fact]
-    public async Task CountsPullRequestEventsCorrectly()
+    public async Task CountsOnlyOpenedPullRequests()
     {
         var events = new List<Activity>
         {
-            CreateEvent("PullRequestEvent"),
-            CreateEvent("PullRequestEvent"),
+            PullRequestEvent("opened"),
+            PullRequestEvent("opened"),
+            PullRequestEvent("labeled"),
+            PullRequestEvent("assigned"),
+            PullRequestEvent("merged"),
+            PullRequestEvent("closed"),
+            PullRequestEvent("reopened"),
+            IssuesEvent("opened"),
             CreateEvent("PushEvent"),
         };
         AnalyticsService sut = CreateSut(CreateProfile(), [], events);
@@ -357,14 +382,53 @@ public sealed class AnalyticsServiceTests
     }
 
     [Fact]
-    public async Task CountsIssueEventsCorrectly()
+    public async Task CountsOnlyOpenedIssues()
     {
-        var events = new List<Activity> { CreateEvent("IssuesEvent") };
+        var events = new List<Activity>
+        {
+            IssuesEvent("opened"),
+            IssuesEvent("labeled"),
+            IssuesEvent("assigned"),
+            IssuesEvent("closed"),
+            IssuesEvent("reopened"),
+            PullRequestEvent("opened"),
+        };
         AnalyticsService sut = CreateSut(CreateProfile(), [], events);
 
         GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
 
         Assert.Equal(1, result.Activity.Issues);
+    }
+
+    [Theory]
+    [InlineData("PullRequestEvent", 2, 0)]
+    [InlineData("IssuesEvent", 0, 2)]
+    public async Task ReadsTheActionFromTheAnswerOfGitHub(
+        string type,
+        int pullRequests,
+        int issues
+    )
+    {
+        string[] actions = ["opened", "labeled", "opened", "merged", "closed"];
+        using var api = new FakeGitHubApi
+        {
+            EventCount = actions.Length,
+            CreateEvent = number => new
+            {
+                id = "1",
+                type,
+                payload = new { action = actions[number - 1] },
+                created_at = "2026-12-01T00:00:00Z",
+            },
+        };
+        GitHubClient client = api.CreateClient();
+        var sut = new AnalyticsService(new GitHubService(client), client);
+
+        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
+
+        Assert.Equal(actions.Length, result.Activity.TotalEvents);
+        Assert.Equal(pullRequests, result.Activity.PullRequests);
+        Assert.Equal(issues, result.Activity.Issues);
     }
 
     [Fact]

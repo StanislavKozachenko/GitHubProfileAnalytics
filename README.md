@@ -77,7 +77,7 @@ Requests to `/api/auth/*` are limited per client address (per `/64` network for 
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph; only public activity is counted |
 
-`activity` and the contribution graph describe the past 30 days. Events are taken from the list GitHub provides, which holds at most 300 of them. `activity.commits` is the number of commits GitHub credits to the user on the contribution graph of the profile page (mainly commits to the default branch, public repositories only); it is `0` for organizations and apps. Commits make up 25% of the comparison score.
+`activity` and the contribution graph describe the past 30 days. Events are taken from the list GitHub provides, which holds at most 300 of them. `activity.commits` is the number of commits GitHub credits to the user on the contribution graph of the profile page (mainly commits to the default branch, public repositories only); it is `0` for organizations and apps. `activity.pullRequests` and `activity.issues` count the pull requests and issues the user opened; labeling, merging, closing and other events count only towards `activity.totalEvents` and the graph. Commits make up 25% of the comparison score, opened pull requests and reviews together another 25%.
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 
@@ -118,6 +118,7 @@ dotnet ef database update
 
 Version-specific notes:
 
+- **Next release** — `activity.pullRequests` and `activity.issues` count only opened pull requests and issues instead of every event such as labeling or merging, so the numbers are lower and comparison scores change. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
 - **1.6.0** — the application no longer starts when `GitHub:Token` or `ConnectionStrings:DefaultConnection` is missing or empty; check the configuration before deploying.
 - **1.6.0** — a username that cannot be a GitHub login is answered with `400` instead of `404`.
 - **1.6.0** — `activity.commits` is no longer always `0`: it is the number of commits of the past 30 days, taken from the GitHub GraphQL API. Comparison scores change accordingly. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
