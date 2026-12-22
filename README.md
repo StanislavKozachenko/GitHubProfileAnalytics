@@ -56,7 +56,7 @@ Interactive API docs (Scalar) are available at `/scalar/v1` in development mode.
 | `AuthRateLimit:WindowSeconds` | Length of that window (optional, default `60`) |
 | `ReverseProxy:KnownProxies` | List of IP addresses and networks (`10.0.0.0/8`) of reverse proxies in front of the application (optional) |
 
-Setting a cache TTL to `0` disables that cache.
+Setting a cache TTL to `0` disables that cache. Database rows older than the TTL are deleted at startup and then every hour.
 
 In production set these as environment variables using `__` as separator (e.g. `ConnectionStrings__DefaultConnection`).
 
@@ -120,6 +120,7 @@ dotnet ef database update
 
 Version-specific notes:
 
+- **Next release** — rows of `ProfileCaches` and `AnalyticsCaches` that are older than the cache TTL are deleted at startup and then every hour. They were never served, only kept.
 - **Next release** — `contributionGraph` also contains the weeks without events, with a count of `0`. It used to skip them and was empty for a user without events.
 - **Next release** — migration `AddRefreshTokenFamily` adds the column `FamilyId` and its index to `RefreshTokens`. Apply it before starting the new version, which cannot log in or refresh without the column; an older version that is still running keeps working. The table is locked while the migration runs. Tokens that were already issued stay valid, but the ones issued before the update are not linked to each other: reusing one of them does not revoke its successors.
 - **Next release** — presenting a used refresh token again after more than 30 seconds revokes all tokens of the same login. Clients that share one login between several processes or tabs must always use the newest token. Refresh tokens that expired more than 30 days ago are deleted at startup and then every hour.
