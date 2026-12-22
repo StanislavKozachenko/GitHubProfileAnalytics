@@ -16,6 +16,10 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     // period, so that all activity metrics describe the same time.
     private const int ActivityDays = 30;
 
+    // GitHub also reports every label, assignment, merge and closing as an event of
+    // the pull request or issue.
+    private const string Opened = "opened";
+
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
         GitHubUsername.EnsureValid(username);
@@ -89,9 +93,9 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
         var activityMetrics = new ActivityMetrics(
             events.Count,
             commits,
-            events.Count(e => e.Type == "PullRequestEvent"),
+            events.Count(e => e.Payload is PullRequestEventPayload { Action: Opened }),
             events.Count(e => e.Type == "PullRequestReviewEvent"),
-            events.Count(e => e.Type == "IssuesEvent")
+            events.Count(e => e.Payload is IssueEventPayload { Action: Opened })
         );
 
         List<ContributionWeek> contributionGraph =
