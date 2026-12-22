@@ -8,10 +8,6 @@ namespace GitHubProfileAnalytics.Services.Analytics;
 public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHubClient)
     : IAnalyticsService
 {
-    // The largest page GitHub serves. Octokit's default leaves the choice to
-    // GitHub, which then returns 30 items per request.
-    private static readonly ApiOptions LargestPage = new() { PageSize = 100 };
-
     // GitHub lists events of the past 30 days. Contributions are counted over the same
     // period, so that all activity metrics describe the same time.
     private const int ActivityDays = 30;
@@ -46,7 +42,7 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
 
         IReadOnlyList<Repository> repos = await gitHubClient.Repository.GetAllForUser(
             username,
-            LargestPage
+            GitHubService.LargestPage
         );
 
         int totalStars = repos.Sum(r => r.StargazersCount);
@@ -74,13 +70,8 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
             languages
         );
 
-        // Public events only: the unrestricted list also contains private events when
-        // the configured token belongs to the requested user.
-        IReadOnlyList<Activity> events =
-            await gitHubClient.Activity.Events.GetAllUserPerformedPublic(
-                username,
-                LargestPage
-            );
+        IReadOnlyList<DateTimeOffset> events =
+            await gitHubService.GetPublicEventTimesAsync(username);
 
         // Not counted from the events: a full list may cover only a few days, and push
         // events do not say how many commits were pushed.
@@ -114,13 +105,11 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     /// without events.
     /// </summary>
     private static List<ContributionWeek> CreateContributionGraph(
-        IReadOnlyList<Activity> events,
+        IReadOnlyList<DateTimeOffset> events,
         DateTimeOffset now
     )
     {
-        Dictionary<DateOnly, int> counts = events
-            .CountBy(e => GetWeek(e.CreatedAt))
-            .ToDictionary();
+        Dictionary<DateOnly, int> counts = events.CountBy(GetWeek).ToDictionary();
 
         // Some events are a little older than the period.
         List<DateOnly> weeks = [.. counts.Keys, GetWeek(now)];
