@@ -164,4 +164,4 @@ dotnet tool restore
 dotnet csharpier check .     # "dotnet csharpier format ." fixes the formatting
 ```
 
-CI also runs [Stryker](https://stryker-mutator.io/docs/stryker-net/introduction/) mutation tests for the code changed in the pull request. Pull requests that only touch documentation skip the build and tests.
+CI also runs [Stryker](https://stryker-mutator.io/docs/stryker-net/introduction/) mutation tests for the code changed in the pull request, without the integration tests (see `src/stryker-config.json`). Pull requests that only touch documentation skip the build and tests.
