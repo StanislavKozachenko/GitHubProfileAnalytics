@@ -36,6 +36,10 @@ public class GitHubService(IGitHubClient client) : IGitHubService
         }
         """;
 
+    // The largest page GitHub serves. Octokit's default leaves the choice to
+    // GitHub, which then returns 30 items per request.
+    internal static readonly ApiOptions LargestPage = new() { PageSize = 100 };
+
     private static readonly JsonSerializerOptions WebJson = new(
         JsonSerializerDefaults.Web
     );
@@ -56,6 +60,24 @@ public class GitHubService(IGitHubClient client) : IGitHubService
             user.Following,
             user.CreatedAt
         );
+    }
+
+    public async Task<IReadOnlyList<DateTimeOffset>> GetPublicEventTimesAsync(
+        string username
+    )
+    {
+        GitHubUsername.EnsureValid(username);
+
+        // Public events only: the unrestricted list also contains private events when
+        // the configured token belongs to the requested user.
+        IReadOnlyList<PublicEvent> events = await new ApiConnection(
+            client.Connection
+        ).GetAll<PublicEvent>(
+            ApiUrls.PerformedEvents(username, isPublic: true),
+            LargestPage
+        );
+
+        return [.. events.Select(e => e.CreatedAt).OfType<DateTimeOffset>()];
     }
 
     public async Task<ContributionCounts> GetContributionCountsAsync(

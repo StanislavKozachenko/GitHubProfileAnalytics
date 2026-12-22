@@ -13,7 +13,7 @@ public sealed class AnalyticsServiceTests
     private static AnalyticsService CreateSut(
         GitHubProfileDto profile,
         List<Repository> repos,
-        List<Activity> events
+        List<DateTimeOffset> events
     )
     {
         IGitHubService gitHubService = Substitute.For<IGitHubService>();
@@ -32,19 +32,14 @@ public sealed class AnalyticsServiceTests
     private static AnalyticsService CreateSut(
         IGitHubService gitHubService,
         List<Repository> repos,
-        List<Activity> events
+        List<DateTimeOffset> events
     )
     {
         IGitHubClient gitHubClient = Substitute.For<IGitHubClient>();
         _ = gitHubClient
             .Repository.GetAllForUser(Arg.Any<string>(), Arg.Any<ApiOptions>())
             .Returns((IReadOnlyList<Repository>)repos);
-        _ = gitHubClient
-            .Activity.Events.GetAllUserPerformedPublic(
-                Arg.Any<string>(),
-                Arg.Any<ApiOptions>()
-            )
-            .Returns((IReadOnlyList<Activity>)events);
+        _ = gitHubService.GetPublicEventTimesAsync(Arg.Any<string>()).Returns(events);
 
         return new AnalyticsService(gitHubService, gitHubClient);
     }
@@ -60,14 +55,6 @@ public sealed class AnalyticsServiceTests
         Set(repo, "ForksCount", forks);
         Set(repo, "Language", language);
         return repo;
-    }
-
-    private static Activity CreateEvent(string type, DateTimeOffset? createdAt = null)
-    {
-        var activity = (Activity)RuntimeHelpers.GetUninitializedObject(typeof(Activity));
-        Set(activity, "Type", type);
-        Set(activity, "CreatedAt", createdAt ?? DateTimeOffset.UtcNow);
-        return activity;
     }
 
     private static void Set(object obj, string name, object? value)
@@ -291,13 +278,8 @@ public sealed class AnalyticsServiceTests
     [Fact]
     public async Task CalculatesTotalEventsCorrectly()
     {
-        var events = new List<Activity>
-        {
-            CreateEvent("PushEvent"),
-            CreateEvent("PullRequestEvent"),
-            CreateEvent("IssuesEvent"),
-        };
-        AnalyticsService sut = CreateSut(CreateProfile(), [], events);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        AnalyticsService sut = CreateSut(CreateProfile(), [], [now, now, now]);
 
         GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
 
@@ -321,7 +303,7 @@ public sealed class AnalyticsServiceTests
         AnalyticsService sut = CreateSut(
             gitHubService,
             [],
-            [CreateEvent("PullRequestReviewEvent"), CreateEvent("PushEvent")]
+            [DateTimeOffset.UtcNow, DateTimeOffset.UtcNow]
         );
 
         GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
@@ -358,11 +340,7 @@ public sealed class AnalyticsServiceTests
         IEnumerable<DateTimeOffset> eventTimes
     )
     {
-        AnalyticsService sut = CreateSut(
-            CreateProfile(),
-            [],
-            [.. eventTimes.Select(time => CreateEvent("IssuesEvent", createdAt: time))]
-        );
+        AnalyticsService sut = CreateSut(CreateProfile(), [], [.. eventTimes]);
         return (await sut.GetAnalyticsAsync("user")).ContributionGraph;
     }
 
