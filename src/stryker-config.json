@@ -1,7 +1,7 @@
 {
   "stryker-config": {
     "mutation-level": "Standard",
-    "test-runner-options": "--filter Category!=Integration",
+    "test-case-filter": "Category!=Integration",
     "mutate": [
       "!**/Migrations/**",
       "!**/Domain/**",
