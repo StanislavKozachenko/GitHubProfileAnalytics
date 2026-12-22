@@ -81,6 +81,8 @@ Requests to `/api/auth/*` are limited per client address (per `/64` network for 
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 
+When a refresh token is presented again more than 30 seconds after its use, it may have been stolen. All refresh tokens that descend from the same login are then revoked, and the client has to log in again; other logins of the user are not affected. Access tokens that were already issued stay valid until they expire. Within the 30 seconds the repeated request is only answered with `401`, so a client that refreshes twice at the same time keeps its session and should go on with the token pair it did receive. Refresh tokens are deleted 30 days after they expire.
+
 Requests to `/api/auth/*` above the limit (by default 20 per minute and client, all three endpoints together) are answered with `429` and a `Retry-After` header.
 
 Emails are case-insensitive and are stored trimmed and lower-cased. Registration rejects a malformed email, a blank password, a password shorter than `Auth:MinPasswordLength` and a password longer than 72 bytes (the part BCrypt would silently ignore).
@@ -118,6 +120,8 @@ dotnet ef database update
 
 Version-specific notes:
 
+- **Next release** — migration `AddRefreshTokenFamily` adds the column `FamilyId` and its index to `RefreshTokens`. Apply it before starting the new version, which cannot log in or refresh without the column; an older version that is still running keeps working. The table is locked while the migration runs. Tokens that were already issued stay valid, but the ones issued before the update are not linked to each other: reusing one of them does not revoke its successors.
+- **Next release** — presenting a used refresh token again after more than 30 seconds revokes all tokens of the same login. Clients that share one login between several processes or tabs must always use the newest token. Refresh tokens that expired more than 30 days ago are deleted at startup and then every hour.
 - **Next release** — `activity.pullRequests` and `activity.issues` count only opened pull requests and issues instead of every event such as labeling or merging, so the numbers are lower and comparison scores change. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
 - **1.6.0** — the application no longer starts when `GitHub:Token` or `ConnectionStrings:DefaultConnection` is missing or empty; check the configuration before deploying.
 - **1.6.0** — a username that cannot be a GitHub login is answered with `400` instead of `404`.
