@@ -16,6 +16,10 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     // period, so that all activity metrics describe the same time.
     private const int ActivityDays = 30;
 
+    // GitHub lists no more events than this. What happened before the oldest one of a
+    // full list is not known.
+    private const int MaxListedEvents = 300;
+
     // GitHub also reports every label, assignment, merge and closing as an event of
     // the pull request or issue.
     private const string Opened = "opened";
@@ -98,18 +102,7 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
             events.Count(e => e.Payload is IssueEventPayload { Action: Opened })
         );
 
-        List<ContributionWeek> contributionGraph =
-        [
-            .. events
-                .GroupBy(e =>
-                {
-                    DateTime date = e.CreatedAt.UtcDateTime;
-                    int daysFromMonday = (date.DayOfWeek - DayOfWeek.Monday + 7) % 7;
-                    return DateOnly.FromDateTime(date.AddDays(-daysFromMonday));
-                })
-                .Select(g => new ContributionWeek(g.Key, g.Count()))
-                .OrderBy(w => w.Week),
-        ];
+        List<ContributionWeek> contributionGraph = CreateContributionGraph(events, now);
 
         return new GitHubAnalyticsDto(
             profileMetrics,
@@ -117,5 +110,42 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
             activityMetrics,
             contributionGraph
         );
+    }
+
+    /// <summary>
+    /// Counts the events of every week up to the current one, including the weeks
+    /// without events.
+    /// </summary>
+    private static List<ContributionWeek> CreateContributionGraph(
+        IReadOnlyList<Activity> events,
+        DateTimeOffset now
+    )
+    {
+        Dictionary<DateOnly, int> counts = events
+            .CountBy(e => GetWeek(e.CreatedAt))
+            .ToDictionary();
+
+        // Some events are a little older than the period.
+        List<DateOnly> weeks = [.. counts.Keys, GetWeek(now)];
+        if (events.Count < MaxListedEvents)
+        {
+            weeks.Add(GetWeek(now.AddDays(-ActivityDays)));
+        }
+
+        List<ContributionWeek> graph = [];
+        for (DateOnly week = weeks.Min(); week <= weeks.Max(); week = week.AddDays(7))
+        {
+            graph.Add(new ContributionWeek(week, counts.GetValueOrDefault(week)));
+        }
+
+        return graph;
+    }
+
+    /// <summary>Monday of the week in UTC.</summary>
+    private static DateOnly GetWeek(DateTimeOffset time)
+    {
+        DateTime date = time.UtcDateTime;
+        int daysFromMonday = (date.DayOfWeek - DayOfWeek.Monday + 7) % 7;
+        return DateOnly.FromDateTime(date.AddDays(-daysFromMonday));
     }
 }

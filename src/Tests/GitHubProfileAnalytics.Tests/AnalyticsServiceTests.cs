@@ -431,72 +431,112 @@ public sealed class AnalyticsServiceTests
         Assert.Equal(issues, result.Activity.Issues);
     }
 
-    [Fact]
-    public async Task GroupsContributionGraphByWeek()
+    /// <summary>Midnight of the Monday of the current week.</summary>
+    private static DateTimeOffset ThisMonday()
     {
-        // 2026-01-05 is Monday; 2026-01-06 is Tuesday — same week
-        var monday = new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
-        var tuesday = new DateTimeOffset(2026, 1, 6, 0, 0, 0, TimeSpan.Zero);
-        var events = new List<Activity>
-        {
-            CreateEvent("IssuesEvent", createdAt: monday),
-            CreateEvent("IssuesEvent", createdAt: tuesday),
-        };
-        AnalyticsService sut = CreateSut(CreateProfile(), [], events);
+        DateTime today = DateTime.UtcNow.Date;
+        return new DateTimeOffset(
+            today.AddDays(-((int)today.DayOfWeek + 6) % 7),
+            TimeSpan.Zero
+        );
+    }
 
-        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
+    private static DateOnly WeekBefore(DateTimeOffset monday, int weeks)
+    {
+        return DateOnly.FromDateTime(monday.UtcDateTime).AddDays(-7 * weeks);
+    }
 
-        _ = Assert.Single(result.ContributionGraph);
-        Assert.Equal(2, result.ContributionGraph[0].Count);
+    private static async Task<IReadOnlyList<ContributionWeek>> GetGraphAsync(
+        IEnumerable<DateTimeOffset> eventTimes
+    )
+    {
+        AnalyticsService sut = CreateSut(
+            CreateProfile(),
+            [],
+            [.. eventTimes.Select(time => CreateEvent("IssuesEvent", createdAt: time))]
+        );
+        return (await sut.GetAnalyticsAsync("user")).ContributionGraph;
     }
 
     [Fact]
-    public async Task PlacesEachWeekInSeparateEntry()
+    public async Task CountsEventsFromMondayToSundayInOneWeek()
     {
-        var week1 = new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
-        var week2 = new DateTimeOffset(2026, 1, 12, 0, 0, 0, TimeSpan.Zero);
-        var events = new List<Activity>
-        {
-            CreateEvent("IssuesEvent", createdAt: week1),
-            CreateEvent("IssuesEvent", createdAt: week2),
-        };
-        AnalyticsService sut = CreateSut(CreateProfile(), [], events);
+        DateTimeOffset monday = ThisMonday().AddDays(-14);
 
-        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([
+            monday.AddTicks(-1),
+            monday,
+            monday.AddDays(2),
+            monday.AddDays(7).AddTicks(-1),
+            monday.AddDays(7),
+        ]);
 
-        Assert.Equal(2, result.ContributionGraph.Count);
+        Assert.Equal(1, graph.Single(w => w.Week == WeekBefore(monday, 1)).Count);
+        Assert.Equal(3, graph.Single(w => w.Week == WeekBefore(monday, 0)).Count);
+        Assert.Equal(1, graph.Single(w => w.Week == WeekBefore(monday, -1)).Count);
+        Assert.Equal(5, graph.Sum(w => w.Count));
     }
 
     [Fact]
-    public async Task OrdersContributionGraphChronologically()
+    public async Task GraphCoversEveryWeekOfThePeriodInOrder()
     {
-        var week1 = new DateTimeOffset(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
-        var week2 = new DateTimeOffset(2026, 1, 12, 0, 0, 0, TimeSpan.Zero);
-        var events = new List<Activity>
-        {
-            CreateEvent("IssuesEvent", createdAt: week2),
-            CreateEvent("IssuesEvent", createdAt: week1),
-        };
-        AnalyticsService sut = CreateSut(CreateProfile(), [], events);
+        DateTimeOffset monday = ThisMonday();
 
-        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([
+            monday,
+            monday.AddDays(-14),
+        ]);
 
-        Assert.True(result.ContributionGraph[0].Week < result.ContributionGraph[1].Week);
+        // 30 days before Monday or Tuesday are in the fifth week before, otherwise in
+        // the fourth.
+        int weeksBefore = (DateTimeOffset.UtcNow - monday).TotalDays < 2 ? 5 : 4;
+        Assert.Equal(
+            Enumerable
+                .Range(0, weeksBefore + 1)
+                .Reverse()
+                .Select(weeks => (WeekBefore(monday, weeks), weeks is 0 or 2 ? 1 : 0)),
+            graph.Select(week => (week.Week, week.Count))
+        );
     }
 
     [Fact]
-    public async Task SetsContributionWeekToMondayOfEventDate()
+    public async Task GraphOfAUserWithoutEventsHasOnlyEmptyWeeks()
     {
-        // 2026-01-07 is Wednesday — week should be anchored to Monday 2026-01-05
-        var wednesday = new DateTimeOffset(2026, 1, 7, 0, 0, 0, TimeSpan.Zero);
-        var events = new List<Activity>
-        {
-            CreateEvent("IssuesEvent", createdAt: wednesday),
-        };
-        AnalyticsService sut = CreateSut(CreateProfile(), [], events);
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([]);
 
-        GitHubAnalyticsDto result = await sut.GetAnalyticsAsync("user");
+        Assert.InRange(graph.Count, 5, 6);
+        Assert.All(graph, week => Assert.Equal(0, week.Count));
+        Assert.Equal(WeekBefore(ThisMonday(), 0), graph[^1].Week);
+    }
 
-        Assert.Equal(new DateOnly(2026, 1, 5), result.ContributionGraph[0].Week);
+    [Fact]
+    public async Task GraphIncludesEventsOlderThanThePeriod()
+    {
+        DateTimeOffset monday = ThisMonday().AddDays(-49);
+
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([monday]);
+
+        Assert.Equal((WeekBefore(monday, 0), 1), (graph[0].Week, graph[0].Count));
+        Assert.Equal(8, graph.Count);
+    }
+
+    [Theory]
+    [InlineData(299, false)]
+    [InlineData(300, true)]
+    public async Task GraphOfAFullEventListStartsWithItsOldestEvent(
+        int events,
+        bool startsWithOldest
+    )
+    {
+        DateTimeOffset monday = ThisMonday().AddDays(-14);
+
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync(
+            Enumerable.Repeat(monday, events)
+        );
+
+        Assert.Equal(startsWithOldest, graph[0].Week == WeekBefore(monday, 0));
+        Assert.Equal(startsWithOldest, graph.Count == 3);
+        Assert.Equal(0, graph[^1].Count);
+        Assert.Equal(events, graph.Sum(w => w.Count));
     }
 }
