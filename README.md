@@ -108,6 +108,8 @@ Errors are returned as [problem details](https://www.rfc-editor.org/rfc/rfc9457)
 | `503` | GitHub API rate limit is exhausted; `Retry-After` is set when GitHub reports the reset time |
 | `504` | GitHub API did not respond in time |
 
+When a client disconnects, the application sends no further requests to GitHub for it. The lookup is then added to the history only if all data had already arrived.
+
 ## Upgrading
 
 The application does not apply database migrations on startup. After updating, apply them before starting the new version (the connection string is taken from the `ConnectionStrings__DefaultConnection` environment variable or, if it is not set, from the `ConnectionStrings:DefaultConnection` user secret):

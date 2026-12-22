@@ -8,17 +8,23 @@ public static class GitHubClientFactory
 {
     /// <summary>
     /// Creates the client for the GitHub API with the configured token and request
-    /// timeout. Octokit's own timeout is 100 seconds.
+    /// timeout. Octokit's own timeout is 100 seconds. Requests are also given up when
+    /// the client they are made for disconnects.
     /// </summary>
     public static GitHubClient Create(
         IConfiguration configuration,
+        IHttpContextAccessor httpContextAccessor,
         Func<HttpMessageHandler>? createHandler = null
     )
     {
         var connection = new Connection(
             new ProductHeaderValue("GitHubProfileAnalytics"),
-            new HttpClientAdapter(
-                createHandler ?? HttpMessageHandlerFactory.CreateDefault
+            new HttpClientAdapter(() =>
+                new ClientDisconnectHandler(httpContextAccessor)
+                {
+                    InnerHandler = createHandler?.Invoke()
+                        ?? HttpMessageHandlerFactory.CreateDefault(),
+                }
             )
         )
         {

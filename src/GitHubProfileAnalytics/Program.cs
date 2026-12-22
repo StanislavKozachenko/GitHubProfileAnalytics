@@ -36,8 +36,12 @@ builder
         }
     );
 
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IGitHubClient>(sp =>
-    GitHubClientFactory.Create(sp.GetRequiredService<IConfiguration>())
+    GitHubClientFactory.Create(
+        sp.GetRequiredService<IConfiguration>(),
+        sp.GetRequiredService<IHttpContextAccessor>()
+    )
 );
 
 builder.Services.AddScoped<IGitHubService, GitHubService>();

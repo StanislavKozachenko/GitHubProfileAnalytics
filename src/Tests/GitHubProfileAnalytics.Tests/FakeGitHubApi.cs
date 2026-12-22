@@ -26,6 +26,7 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
     private const int MaxPageSize = 100;
 
     private readonly ConcurrentQueue<string> _requests = new();
+    private int _cancelledRequests;
 
     /// <summary>Number of repositories the user has.</summary>
     public int RepositoryCount { get; init; }
@@ -56,6 +57,16 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
     /// <summary>Leaves every request unanswered until the client gives up.</summary>
     public bool NeverResponds { get; init; }
 
+    /// <summary>
+    /// Requests after the first <see cref="AnsweredImmediately"/> ones wait for this.
+    /// </summary>
+    public Task Gate { get; init; } = Task.CompletedTask;
+
+    public int AnsweredImmediately { get; init; }
+
+    /// <summary>Number of requests the client has given up.</summary>
+    public int CancelledRequests => _cancelledRequests;
+
     /// <summary>Absolute URLs of the requests received so far.</summary>
     public IReadOnlyCollection<string> Requests => _requests;
 
@@ -83,6 +94,19 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         if (NeverResponds)
         {
             await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        if (_requests.Count > AnsweredImmediately)
+        {
+            try
+            {
+                await Gate.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                _ = Interlocked.Increment(ref _cancelledRequests);
+                throw;
+            }
         }
 
         HttpResponseMessage response = new(HttpStatusCode.OK)
