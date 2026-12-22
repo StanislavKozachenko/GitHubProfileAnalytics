@@ -81,7 +81,7 @@ Requests to `/api/auth/*` are limited per client address (per `/64` network for 
 
 - `commits`: mainly commits to the default branch
 - `pullRequests` and `issues`: the ones the user opened, also in forks; labeling, merging, closing and other events count only towards `activity.totalEvents` and the graph
-- `reviews`: reviewed pull requests; several reviews of the same pull request count once
+- `reviews`: reviewed pull requests; several reviews of the same pull request count once, and replies on one's own pull request usually do not count
 
 GitHub counts whole days, so the first day of the period is included completely. Organizations and apps have `0` for all four, because GitHub credits contributions only to users.
 
@@ -130,7 +130,7 @@ dotnet ef database update
 
 Version-specific notes:
 
-- **Next release** — `activity.pullRequests`, `activity.reviews` and `activity.issues` are taken from the GitHub GraphQL API like `activity.commits`, so all four cover the same 30 days. They used to be counted from GitHub's list of at most 300 events, which covers only a few days for very active users; their numbers rise and comparison scores change. Several reviews of the same pull request now count once, and organizations and apps get `0`. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
+- **Next release** — `activity.pullRequests`, `activity.reviews` and `activity.issues` are taken from the GitHub GraphQL API like `activity.commits`, so all four cover the same 30 days. They used to be counted from GitHub's list of at most 300 events, which covers only a few days for very active users; for them the numbers rise, and comparison scores change. Several reviews of the same pull request now count once, replies on one's own pull request usually no longer count as reviews, and organizations and apps get `0`. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
 - **1.7.0** — rows of `ProfileCaches` and `AnalyticsCaches` that are older than the cache TTL are deleted at startup and then every hour. They were never served, only kept.
 - **1.7.0** — `contributionGraph` also contains the weeks without events, with a count of `0`. It used to skip them and was empty for a user without events.
 - **1.7.0** — migration `AddRefreshTokenFamily` adds the column `FamilyId` and its index to `RefreshTokens`. Apply it before starting the new version, which cannot log in or refresh without the column; an older version that is still running keeps working. The table is locked while the migration runs. Tokens that were already issued stay valid, but the ones issued before the update are not linked to each other: reusing one of them does not revoke its successors.

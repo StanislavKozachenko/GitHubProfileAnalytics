@@ -101,14 +101,15 @@ public sealed class GitHubContributionCountsTests
         );
     }
 
-    [Fact]
-    public async Task RateLimitReportedWithStatus200IsARateLimitError()
+    [Theory]
+    [InlineData("RATE_LIMITED")]
+    [InlineData("RATE_LIMIT")]
+    public async Task RateLimitReportedWithStatus200IsARateLimitError(string type)
     {
         var gitHub = new FakeGitHubApi
         {
-            GraphQLResponse = /*lang=json,strict*/
-                """
-                {"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}
+            GraphQLResponse = $$"""
+                {"errors":[{"type":"{{type}}","message":"API rate limit exceeded"}]}
                 """,
         };
 
