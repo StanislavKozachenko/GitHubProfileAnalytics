@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using GitHubProfileAnalytics.Extensions;
 using GitHubProfileAnalytics.Services.GitHub;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Octokit;
 
@@ -46,8 +47,10 @@ public sealed class GitHubClientFactoryTests
     public async Task RequestIsAbandonedAfterConfiguredTimeout()
     {
         using var gitHub = new FakeGitHubApi { NeverResponds = true };
-        GitHubClient client = GitHubClientFactory.Create(CreateConfiguration("1"), () =>
-            gitHub
+        GitHubClient client = GitHubClientFactory.Create(
+            CreateConfiguration("1"),
+            new HttpContextAccessor(),
+            () => gitHub
         );
         var elapsed = Stopwatch.StartNew();
 
@@ -63,8 +66,10 @@ public sealed class GitHubClientFactoryTests
     public async Task RequestsAreSentWithConfiguredToken()
     {
         using var gitHub = new FakeGitHubApi();
-        GitHubClient client = GitHubClientFactory.Create(CreateConfiguration(null), () =>
-            gitHub
+        GitHubClient client = GitHubClientFactory.Create(
+            CreateConfiguration(null),
+            new HttpContextAccessor(),
+            () => gitHub
         );
 
         _ = await client.User.Get("octocat");
