@@ -1,7 +1,10 @@
+using System.Globalization;
 using GitHubProfileAnalytics.Data;
 using GitHubProfileAnalytics.Domain;
 using GitHubProfileAnalytics.Services.Maintenance;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -44,6 +47,15 @@ public sealed class ExpiredDataCleanupTests(DatabaseFixture fixture) : IAsyncLif
     {
         return new ExpiredDataCleanup(
             services.GetRequiredService<IServiceScopeFactory>(),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection(
+                    new Dictionary<string, string?>
+                    {
+                        ["ProfileCache:TtlHours"] = "2",
+                        ["AnalyticsCache:TtlHours"] = "5",
+                    }
+                )
+                .Build(),
             _logger
         );
     }
@@ -95,6 +107,76 @@ public sealed class ExpiredDataCleanupTests(DatabaseFixture fixture) : IAsyncLif
                 .ToListAsync()
         );
         Assert.Equal(1, await db.Users.CountAsync());
+    }
+
+    [Fact]
+    public async Task DeletesCacheRowsThatAreTooOldToBeServed()
+    {
+        await using ServiceProvider services = CreateServices(fixture.ConnectionString);
+        await using AsyncServiceScope scope = services.CreateAsyncScope();
+        AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        double[] agesInHours = [0, 1.9, 2.1, 4.9, 5.1, 100];
+        foreach (double age in agesInHours)
+        {
+            string name = age.ToString(CultureInfo.InvariantCulture);
+            DateTimeOffset cachedAt = DateTimeOffset.UtcNow.AddHours(-age);
+            _ = db.ProfileCaches.Add(
+                new ProfileCache(Guid.NewGuid(), name, "{}", cachedAt)
+            );
+            _ = db.AnalyticsCaches.Add(
+                new AnalyticsCache(Guid.NewGuid(), name, "{}", cachedAt)
+            );
+        }
+        _ = await db.SaveChangesAsync();
+
+        await CreateSut(services).DeleteExpiredAsync(CancellationToken.None);
+
+        Assert.Equal(
+            ["0", "1.9"],
+            await db
+                .ProfileCaches.OrderByDescending(p => p.CachedAt)
+                .Select(p => p.GitHubUserName)
+                .ToListAsync()
+        );
+        Assert.Equal(
+            ["0", "1.9", "2.1", "4.9"],
+            await db
+                .AnalyticsCaches.OrderByDescending(a => a.CachedAt)
+                .Select(a => a.GitHubUserName)
+                .ToListAsync()
+        );
+    }
+
+    [Fact]
+    public async Task KeepsACacheRowThatIsRefreshedAtTheSameTime()
+    {
+        await using ServiceProvider services = CreateServices(fixture.ConnectionString);
+        await using AsyncServiceScope scope = services.CreateAsyncScope();
+        AppDbContext db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        _ = db.ProfileCaches.Add(
+            new ProfileCache(
+                Guid.NewGuid(),
+                "user",
+                "old",
+                DateTimeOffset.UtcNow.AddDays(-1)
+            )
+        );
+        _ = await db.SaveChangesAsync();
+
+        // The refresh has written the row but not committed yet, so the cleanup still
+        // sees the old one and has to wait.
+        await using IDbContextTransaction refresh =
+            await db.Database.BeginTransactionAsync();
+        _ = await db.Database.ExecuteSqlAsync(
+            $"""UPDATE "ProfileCaches" SET "Data" = 'new', "CachedAt" = now()"""
+        );
+        Task cleanup = CreateSut(services).DeleteExpiredAsync(CancellationToken.None);
+        await Task.Delay(500);
+        Assert.False(cleanup.IsCompleted);
+        await refresh.CommitAsync();
+        await cleanup;
+
+        Assert.Equal("new", (await db.ProfileCaches.AsNoTracking().SingleAsync()).Data);
     }
 
     [Fact]

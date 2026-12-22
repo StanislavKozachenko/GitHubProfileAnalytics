@@ -1,4 +1,5 @@
 using GitHubProfileAnalytics.Data;
+using GitHubProfileAnalytics.Extensions;
 using Microsoft.EntityFrameworkCore;
 
 namespace GitHubProfileAnalytics.Services.Maintenance;
@@ -9,6 +10,7 @@ namespace GitHubProfileAnalytics.Services.Maintenance;
 /// </summary>
 public sealed partial class ExpiredDataCleanup(
     IServiceScopeFactory scopeFactory,
+    IConfiguration configuration,
     ILogger<ExpiredDataCleanup> logger
 ) : BackgroundService
 {
@@ -29,6 +31,25 @@ public sealed partial class ExpiredDataCleanup(
         DateTimeOffset expiredBefore = DateTimeOffset.UtcNow - RefreshTokenRetention;
         _ = await context
             .RefreshTokens.Where(rt => rt.ExpiresAt < expiredBefore)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // The same limits as for reading, so only rows that are never served again are
+        // deleted. A row that is being refreshed at this moment is kept: the database
+        // checks its new age.
+        DateTimeOffset profileThreshold = CacheHelper.GetThreshold(
+            configuration,
+            "ProfileCache:TtlHours"
+        );
+        _ = await context
+            .ProfileCaches.Where(p => p.CachedAt < profileThreshold)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        DateTimeOffset analyticsThreshold = CacheHelper.GetThreshold(
+            configuration,
+            "AnalyticsCache:TtlHours"
+        );
+        _ = await context
+            .AnalyticsCaches.Where(a => a.CachedAt < analyticsThreshold)
             .ExecuteDeleteAsync(cancellationToken);
     }
 
