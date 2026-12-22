@@ -4,6 +4,7 @@ using GitHubProfileAnalytics.Extensions;
 using GitHubProfileAnalytics.Services.Analytics;
 using GitHubProfileAnalytics.Services.Auth;
 using GitHubProfileAnalytics.Services.GitHub;
+using GitHubProfileAnalytics.Services.Maintenance;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -45,6 +46,8 @@ builder.Services.AddScoped<IAnalyticsService, AnalyticsService>();
 builder.Services.AddScoped<IAnalyticsCacheService, AnalyticsCacheService>();
 builder.Services.AddScoped<IComparisonService, ComparisonService>();
 builder.Services.AddScoped<ISearchHistoryService, SearchHistoryService>();
+
+builder.Services.AddHostedService<ExpiredDataCleanup>();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();

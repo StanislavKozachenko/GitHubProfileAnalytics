@@ -23,6 +23,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .HasColumnName("Token");
         _ = modelBuilder.Entity<RefreshToken>().HasIndex(rt => rt.TokenHash).IsUnique();
 
+        // The default is for instances still running the previous version, which do
+        // not know the column. A token they issue starts a family of its own.
+        _ = modelBuilder
+            .Entity<RefreshToken>()
+            .Property(rt => rt.FamilyId)
+            .HasDefaultValueSql("gen_random_uuid()");
+        _ = modelBuilder.Entity<RefreshToken>().HasIndex(rt => rt.FamilyId);
+
         _ = modelBuilder
             .Entity<ProfileCache>()
             .HasIndex(p => p.GitHubUserName)

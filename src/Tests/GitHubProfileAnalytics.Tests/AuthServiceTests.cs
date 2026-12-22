@@ -245,6 +245,7 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
                 original.Id,
                 original.TokenHash,
                 original.UserId,
+                original.FamilyId,
                 original.CreatedAt,
                 DateTimeOffset.UtcNow.AddDays(-1)
             )
@@ -454,48 +455,6 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RefreshFailsWhenTokenIsUsedByConcurrentRequestFirst()
-    {
-        string refreshToken;
-        await using (AppDbContext setup = CreateDbContext())
-        {
-            AuthResponse? auth = await new AuthService(
-                setup,
-                CreateConfiguration()
-            ).RegisterAsync(new RegisterRequest("a@b.com", "pass"));
-            refreshToken = auth!.RefreshToken;
-        }
-
-        // Another request uses the same token after this one has read it as
-        // valid, right before this one saves anything.
-        AuthResponse? concurrentResult = null;
-        var concurrentRefresh = new BeforeFirstSaveInterceptor(async () =>
-        {
-            await using AppDbContext other = CreateDbContext();
-            concurrentResult = await new AuthService(
-                other,
-                CreateConfiguration()
-            ).RefreshAsync(refreshToken);
-        });
-        await using AppDbContext db = new(
-            new DbContextOptionsBuilder<AppDbContext>()
-                .UseNpgsql(fixture.ConnectionString)
-                .AddInterceptors(concurrentRefresh)
-                .Options
-        );
-
-        AuthResponse? result = await new AuthService(
-            db,
-            CreateConfiguration()
-        ).RefreshAsync(refreshToken);
-
-        Assert.True(
-            (result is null) != (concurrentResult is null),
-            "Exactly one of two refreshes with the same token must succeed."
-        );
-    }
-
-    [Fact]
     public async Task OnlyOneOfManyParallelRefreshesWithSameTokenSucceeds()
     {
         string refreshToken;
@@ -526,6 +485,159 @@ public sealed class AuthServiceTests(DatabaseFixture fixture) : IAsyncLifetime
             1,
             await verify.RefreshTokens.CountAsync(rt => rt.RevokedAt == null)
         );
+    }
+
+    private async Task<AuthResponse> RegisterAsync()
+    {
+        await using AppDbContext db = CreateDbContext();
+        AuthResponse? auth = await new AuthService(
+            db,
+            CreateConfiguration()
+        ).RegisterAsync(new RegisterRequest("a@b.com", "pass"));
+        return auth!;
+    }
+
+    private async Task<AuthResponse?> RefreshAsync(string token)
+    {
+        await using AppDbContext db = CreateDbContext();
+        return await new AuthService(db, CreateConfiguration()).RefreshAsync(token);
+    }
+
+    private async Task<RefreshToken> StoredAsync(string token)
+    {
+        await using AppDbContext db = CreateDbContext();
+        return await db.RefreshTokens.SingleAsync(rt => rt.TokenHash == Sha256Hex(token));
+    }
+
+    /// <summary>Makes the token look as if it had been used that long ago.</summary>
+    private async Task SetUsedAsync(string token, TimeSpan ago)
+    {
+        await using AppDbContext db = CreateDbContext();
+        DateTimeOffset revokedAt = DateTimeOffset.UtcNow - ago;
+        _ = await db
+            .RefreshTokens.Where(rt => rt.TokenHash == Sha256Hex(token))
+            .ExecuteUpdateAsync(update =>
+                update.SetProperty(rt => rt.RevokedAt, (DateTimeOffset?)revokedAt)
+            );
+    }
+
+    [Fact]
+    public async Task RefreshedTokenStaysInTheFamilyAndLoginStartsAnother()
+    {
+        AuthResponse registered = await RegisterAsync();
+        AuthResponse? refreshed = await RefreshAsync(registered.RefreshToken);
+        await using AppDbContext db = CreateDbContext();
+        AuthResponse? login = await new AuthService(db, CreateConfiguration()).LoginAsync(
+            new LoginRequest("a@b.com", "pass")
+        );
+
+        Guid family = (await StoredAsync(registered.RefreshToken)).FamilyId;
+
+        Assert.NotEqual(Guid.Empty, family);
+        Assert.Equal(family, (await StoredAsync(refreshed!.RefreshToken)).FamilyId);
+        Assert.NotEqual(family, (await StoredAsync(login!.RefreshToken)).FamilyId);
+    }
+
+    [Fact]
+    public async Task ReuseOfAnOldTokenRevokesItsFamilyOnly()
+    {
+        AuthResponse first = await RegisterAsync();
+        AuthResponse? second = await RefreshAsync(first.RefreshToken);
+        AuthResponse? third = await RefreshAsync(second!.RefreshToken);
+        await using AppDbContext db = CreateDbContext();
+        AuthResponse? otherDevice = await new AuthService(
+            db,
+            CreateConfiguration()
+        ).LoginAsync(new LoginRequest("a@b.com", "pass"));
+        await SetUsedAsync(
+            first.RefreshToken,
+            AuthService.ReuseGracePeriod + TimeSpan.FromSeconds(1)
+        );
+
+        AuthResponse? reused = await RefreshAsync(first.RefreshToken);
+
+        Assert.Null(reused);
+        Assert.Null(await RefreshAsync(third!.RefreshToken));
+        Assert.NotNull(await RefreshAsync(otherDevice!.RefreshToken));
+    }
+
+    [Fact]
+    public async Task ReuseOfAnExpiredTokenRevokesItsFamilyToo()
+    {
+        AuthResponse first = await RegisterAsync();
+        AuthResponse? second = await RefreshAsync(first.RefreshToken);
+        await using AppDbContext db = CreateDbContext();
+        RefreshToken original = await db.RefreshTokens.SingleAsync(rt =>
+            rt.TokenHash == Sha256Hex(first.RefreshToken)
+        );
+        _ = db.RefreshTokens.Remove(original);
+        _ = await db.SaveChangesAsync();
+        _ = db.RefreshTokens.Add(
+            new RefreshToken(
+                original.Id,
+                original.TokenHash,
+                original.UserId,
+                original.FamilyId,
+                original.CreatedAt,
+                DateTimeOffset.UtcNow.AddDays(-1)
+            )
+        );
+        _ = await db.SaveChangesAsync();
+        await SetUsedAsync(first.RefreshToken, TimeSpan.FromDays(8));
+
+        AuthResponse? reused = await RefreshAsync(first.RefreshToken);
+
+        Assert.Null(reused);
+        Assert.Null(await RefreshAsync(second!.RefreshToken));
+    }
+
+    [Fact]
+    public async Task RepeatedRequestIsRejectedButDoesNotEndTheSession()
+    {
+        AuthResponse first = await RegisterAsync();
+        AuthResponse? second = await RefreshAsync(first.RefreshToken);
+        await SetUsedAsync(
+            first.RefreshToken,
+            AuthService.ReuseGracePeriod - TimeSpan.FromSeconds(10)
+        );
+
+        AuthResponse? repeated = await RefreshAsync(first.RefreshToken);
+
+        Assert.Null(repeated);
+        Assert.NotNull(await RefreshAsync(second!.RefreshToken));
+    }
+
+    [Fact]
+    public async Task ReuseLeavesNoValidTokenWhenTheFamilyIsRefreshedAtTheSameTime()
+    {
+        AuthResponse first = await RegisterAsync();
+
+        // Whichever request comes first, the family has to end up revoked.
+        for (int i = 0; i < 20; i++)
+        {
+            await using AppDbContext db = CreateDbContext();
+            AuthResponse? login = await new AuthService(
+                db,
+                CreateConfiguration()
+            ).LoginAsync(new LoginRequest("a@b.com", "pass"));
+            string old = login!.RefreshToken;
+            AuthResponse? current = await RefreshAsync(old);
+            await SetUsedAsync(old, TimeSpan.FromHours(1));
+
+            _ = await Task.WhenAll(
+                RefreshAsync(current!.RefreshToken),
+                RefreshAsync(old)
+            );
+
+            Guid family = (await StoredAsync(old)).FamilyId;
+            Assert.False(
+                await db.RefreshTokens.AnyAsync(rt =>
+                    rt.FamilyId == family && rt.RevokedAt == null
+                )
+            );
+        }
+
+        Assert.NotNull(await RefreshAsync(first.RefreshToken));
     }
 
     private static string UserIdOf(AuthResponse response)

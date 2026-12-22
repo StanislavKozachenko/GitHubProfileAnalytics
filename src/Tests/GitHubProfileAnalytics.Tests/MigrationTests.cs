@@ -212,4 +212,55 @@ public sealed class MigrationTests
         );
         Assert.Equal(3, await db.SearchHistories.CountAsync());
     }
+
+    [Fact]
+    public async Task ExistingRefreshTokensBecomeFamiliesOfTheirOwn()
+    {
+        await using PostgreSqlContainer postgres = new PostgreSqlBuilder(
+            DatabaseFixture.PostgresImage
+        )
+            .WithDatabase("testdb")
+            .WithUsername("postgres")
+            .WithPassword("postgres")
+            .Build();
+        await postgres.StartAsync();
+
+        await using AppDbContext db = new(
+            new DbContextOptionsBuilder<AppDbContext>()
+                .UseNpgsql(postgres.GetConnectionString())
+                .Options
+        );
+
+        await db.GetService<IMigrator>().MigrateAsync("AddCacheAndHistoryIndexes");
+        var userId = Guid.NewGuid();
+        _ = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO "Users" ("Id", "Email", "PasswordHash", "CreatedAt")
+            VALUES ({userId}, 'old@test.com', 'hash', now());
+            """
+        );
+        await InsertAsPreviousVersionAsync("first");
+        await InsertAsPreviousVersionAsync("second");
+
+        await db.Database.MigrateAsync();
+        // An instance of the previous version may still be running.
+        await InsertAsPreviousVersionAsync("third");
+
+        List<Guid> families = await db
+            .RefreshTokens.Select(rt => rt.FamilyId)
+            .ToListAsync();
+        Assert.Equal(3, families.Count);
+        Assert.Equal(3, families.Distinct().Count());
+        Assert.DoesNotContain(Guid.Empty, families);
+
+        async Task InsertAsPreviousVersionAsync(string token)
+        {
+            _ = await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO "RefreshTokens" ("Id", "Token", "UserId", "CreatedAt", "ExpiresAt")
+                VALUES ({Guid.NewGuid()}, {token}, {userId}, now(), now() + interval '7 days');
+                """
+            );
+        }
+    }
 }

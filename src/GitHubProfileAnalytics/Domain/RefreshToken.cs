@@ -7,6 +7,7 @@ public class RefreshToken(
     Guid id,
     string tokenHash,
     Guid userId,
+    Guid familyId,
     DateTimeOffset createdAt,
     DateTimeOffset expiresAt
 )
@@ -18,6 +19,11 @@ public class RefreshToken(
     /// </summary>
     public string TokenHash { get; init; } = tokenHash;
     public Guid UserId { get; init; } = userId;
+
+    /// <summary>
+    /// Shared by all tokens that descend from the same login or registration.
+    /// </summary>
+    public Guid FamilyId { get; init; } = familyId;
     public DateTimeOffset CreatedAt { get; init; } = createdAt;
     public DateTimeOffset ExpiresAt { get; init; } = expiresAt;
     public DateTimeOffset? RevokedAt { get; private set; }

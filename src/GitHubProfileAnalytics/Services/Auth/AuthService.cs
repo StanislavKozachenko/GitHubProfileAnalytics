@@ -6,6 +6,7 @@ using GitHubProfileAnalytics.Domain;
 using GitHubProfileAnalytics.DTOs.Auth;
 using GitHubProfileAnalytics.Extensions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
@@ -14,6 +15,13 @@ namespace GitHubProfileAnalytics.Services.Auth;
 public class AuthService(AppDbContext context, IConfiguration configuration)
     : IAuthService
 {
+    /// <summary>
+    /// How long after its use a refresh token may be presented again without being
+    /// taken for stolen. It is rejected all the same. Covers clients that send the
+    /// same token in parallel requests or repeat a request that seemed to fail.
+    /// </summary>
+    public static readonly TimeSpan ReuseGracePeriod = TimeSpan.FromSeconds(30);
+
     public async Task<AuthResponse?> RegisterAsync(RegisterRequest request)
     {
         string email = EmailNormalizer.Normalize(request.Email);
@@ -50,7 +58,7 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
             return null;
         }
 
-        return await GenerateTokenPairAsync(user);
+        return await GenerateTokenPairAsync(user, Guid.NewGuid());
     }
 
     public async Task<AuthResponse?> LoginAsync(LoginRequest request)
@@ -70,45 +78,82 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
             BCrypt.Net.BCrypt.Verify(request.Password, u.PasswordHash)
         );
 
-        return user is null ? null : await GenerateTokenPairAsync(user);
+        return user is null ? null : await GenerateTokenPairAsync(user, Guid.NewGuid());
     }
 
     public async Task<AuthResponse?> RefreshAsync(string token)
     {
         string tokenHash = RefreshToken.Hash(token);
+
+        await using IDbContextTransaction transaction =
+            await context.Database.BeginTransactionAsync();
+
+        // Refreshes of one user run one after another. Otherwise a token issued while
+        // its family is being revoked would stay valid.
+        List<User> users = await context
+            .Users.FromSql(
+                $"""
+                SELECT u.*
+                FROM "Users" AS u
+                JOIN "RefreshTokens" AS t ON t."UserId" = u."Id"
+                WHERE t."Token" = {tokenHash}
+                FOR NO KEY UPDATE OF u
+                """
+            )
+            .ToListAsync();
+        if (users is not [User user])
+        {
+            return null;
+        }
+
+        // Read after the lock is taken, to see what the previous request did.
+        RefreshToken refreshToken = await context
+            .RefreshTokens.AsNoTracking()
+            .SingleAsync(rt => rt.TokenHash == tokenHash);
         DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        RefreshToken? refreshToken = await context
-            .RefreshTokens.AsNoTracking()
-            .FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash);
+        if (refreshToken.RevokedAt is DateTimeOffset revokedAt)
+        {
+            if (now - revokedAt > ReuseGracePeriod)
+            {
+                await RevokeAsync(
+                    context.RefreshTokens.Where(rt =>
+                        rt.FamilyId == refreshToken.FamilyId && rt.RevokedAt == null
+                    ),
+                    now
+                );
+                await transaction.CommitAsync();
+            }
 
-        if (
-            refreshToken is null
-            || refreshToken.RevokedAt is not null
-            || refreshToken.ExpiresAt <= now
-        )
+            return null;
+        }
+
+        if (refreshToken.ExpiresAt <= now)
         {
             return null;
         }
 
-        User? user = await context.Users.FindAsync(refreshToken.UserId);
-        if (user is null)
-        {
-            return null;
-        }
+        await RevokeAsync(
+            context.RefreshTokens.Where(rt => rt.Id == refreshToken.Id),
+            now
+        );
+        AuthResponse response = await GenerateTokenPairAsync(user, refreshToken.FamilyId);
+        await transaction.CommitAsync();
 
-        // Revoked with a conditional update, so that only one of several
-        // concurrent requests presenting the same token gets a new pair.
-        int revoked = await context
-            .RefreshTokens.Where(rt => rt.Id == refreshToken.Id && rt.RevokedAt == null)
-            .ExecuteUpdateAsync(update =>
-                update.SetProperty(rt => rt.RevokedAt, (DateTimeOffset?)now)
-            );
-
-        return revoked == 0 ? null : await GenerateTokenPairAsync(user);
+        return response;
     }
 
-    private async Task<AuthResponse> GenerateTokenPairAsync(User user)
+    private static async Task RevokeAsync(
+        IQueryable<RefreshToken> tokens,
+        DateTimeOffset now
+    )
+    {
+        _ = await tokens.ExecuteUpdateAsync(update =>
+            update.SetProperty(rt => rt.RevokedAt, (DateTimeOffset?)now)
+        );
+    }
+
+    private async Task<AuthResponse> GenerateTokenPairAsync(User user, Guid familyId)
     {
         string issuer = configuration.GetRequired("Jwt:Issuer");
         string audience = configuration.GetRequired("Jwt:Audience");
@@ -136,6 +181,7 @@ public class AuthService(AppDbContext context, IConfiguration configuration)
             Guid.NewGuid(),
             RefreshToken.Hash(refreshTokenValue),
             user.Id,
+            familyId,
             DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow.AddDays(7)
         );
