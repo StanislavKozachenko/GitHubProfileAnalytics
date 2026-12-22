@@ -77,7 +77,15 @@ Requests to `/api/auth/*` are limited per client address (per `/64` network for 
 | `GET` | `/api/github/compare?users=user1,user2` | Analytics of two users side by side with a composite score and the winner |
 | `GET` | `/api/analytics/{username}` | Profile, repository and activity metrics plus the weekly contribution graph; only public activity is counted |
 
-`activity` and the contribution graph describe the past 30 days. Events are taken from the list GitHub provides, which holds at most 300 of them. The graph has an entry for every week (starting on Monday, UTC) of that period, with `0` for weeks without events; if the list is full, it starts with the week of the oldest listed event, because nothing is known about the time before. `activity.commits` is the number of commits GitHub credits to the user on the contribution graph of the profile page (mainly commits to the default branch, public repositories only); it is `0` for organizations and apps. `activity.pullRequests` and `activity.issues` count the pull requests and issues the user opened; labeling, merging, closing and other events count only towards `activity.totalEvents` and the graph. Commits make up 25% of the comparison score, opened pull requests and reviews together another 25%.
+`activity` and the contribution graph describe the past 30 days. `activity.totalEvents` and the graph are taken from the event list GitHub provides, which holds at most 300 events. The graph has an entry for every week (starting on Monday, UTC) of that period, with `0` for weeks without events; if the list is full, it starts with the week of the oldest listed event, because nothing is known about the time before. `activity.commits`, `activity.pullRequests`, `activity.reviews` and `activity.issues` do not depend on that list. They are the contributions GitHub credits to the user on the contribution graph of the profile page, public repositories only:
+
+- `commits`: mainly commits to the default branch
+- `pullRequests` and `issues`: the ones the user opened, also in forks; labeling, merging, closing and other events count only towards `activity.totalEvents` and the graph
+- `reviews`: reviewed pull requests; several reviews of the same pull request count once, and replies on one's own pull request usually do not count
+
+GitHub counts whole days, so the first day of the period is included completely. Organizations and apps have `0` for all four, because GitHub credits contributions only to users.
+
+Commits make up 25% of the comparison score, opened pull requests and reviews together another 25%.
 
 All endpoints except `/api/auth/*` require an `Authorization: Bearer <accessToken>` header. Access tokens are valid for 1 hour, refresh tokens for 7 days; a refresh token can be used only once, and only its SHA-256 hash is stored.
 
@@ -122,6 +130,7 @@ dotnet ef database update
 
 Version-specific notes:
 
+- **Next release** — `activity.pullRequests`, `activity.reviews` and `activity.issues` are taken from the GitHub GraphQL API like `activity.commits`, so all four cover the same 30 days. They used to be counted from GitHub's list of at most 300 events, which covers only a few days for very active users; for them the numbers rise, and comparison scores change. Several reviews of the same pull request now count once, replies on one's own pull request usually no longer count as reviews, and organizations and apps get `0`. Results cached before the update keep the old numbers until `AnalyticsCache:TtlHours` passes.
 - **1.7.0** — rows of `ProfileCaches` and `AnalyticsCaches` that are older than the cache TTL are deleted at startup and then every hour. They were never served, only kept.
 - **1.7.0** — `contributionGraph` also contains the weeks without events, with a count of `0`. It used to skip them and was empty for a user without events.
 - **1.7.0** — migration `AddRefreshTokenFamily` adds the column `FamilyId` and its index to `RefreshTokens`. Apply it before starting the new version, which cannot log in or refresh without the column; an older version that is still running keeps working. The table is locked while the migration runs. Tokens that were already issued stay valid, but the ones issued before the update are not linked to each other: reusing one of them does not revoke its successors.

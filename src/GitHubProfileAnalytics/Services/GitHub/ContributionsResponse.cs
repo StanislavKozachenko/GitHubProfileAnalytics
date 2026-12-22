@@ -3,9 +3,9 @@ namespace GitHubProfileAnalytics.Services.GitHub;
 /// <summary>
 /// Answer of the GitHub GraphQL API to the query in <see cref="GitHubService"/>.
 /// </summary>
-internal sealed record CommitContributionsResponse(
-    CommitContributionsResponse.QueryData? Data,
-    IReadOnlyList<CommitContributionsResponse.Error>? Errors
+internal sealed record ContributionsResponse(
+    ContributionsResponse.QueryData? Data,
+    IReadOnlyList<ContributionsResponse.Error>? Errors
 )
 {
     internal sealed record QueryData(UserNode? User);
@@ -14,7 +14,13 @@ internal sealed record CommitContributionsResponse(
 
     internal sealed record Contributions(
         int TotalCommitContributions,
-        IReadOnlyList<RepositoryContributions> CommitContributionsByRepository
+        IReadOnlyList<RepositoryContributions> CommitContributionsByRepository,
+        int TotalPullRequestContributions,
+        IReadOnlyList<RepositoryContributions> PullRequestContributionsByRepository,
+        int TotalPullRequestReviewContributions,
+        IReadOnlyList<RepositoryContributions> PullRequestReviewContributionsByRepository,
+        int TotalIssueContributions,
+        IReadOnlyList<RepositoryContributions> IssueContributionsByRepository
     );
 
     internal sealed record RepositoryContributions(

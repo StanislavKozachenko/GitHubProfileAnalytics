@@ -35,19 +35,25 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
     public int EventCount { get; init; }
 
     /// <summary>
-    /// Creates the event with the given number, counted from 1; stars by default.
-    /// </summary>
-    public Func<int, object> CreateEvent { get; init; } = Event;
-
-    /// <summary>
     /// Number of events in private repositories. GitHub includes them in the
     /// "/events" list when the token belongs to the requested user.
     /// </summary>
     public int PrivateEventCount { get; init; }
 
-    /// <summary>Answer to GraphQL requests; no commits by default.</summary>
+    /// <summary>Answer to GraphQL requests; no contributions by default.</summary>
     public string GraphQLResponse { get; init; } =
-        /*lang=json,strict*/"""{"data":{"user":{"contributionsCollection":{"totalCommitContributions":0,"commitContributionsByRepository":[]}}}}""";
+    /*lang=json,strict*/
+    """
+        {"data":{"user":{"contributionsCollection":{
+          "totalCommitContributions":0,
+          "commitContributionsByRepository":[],
+          "totalPullRequestContributions":0,
+          "pullRequestContributionsByRepository":[],
+          "totalPullRequestReviewContributions":0,
+          "pullRequestReviewContributionsByRepository":[],
+          "totalIssueContributions":0,
+          "issueContributionsByRepository":[]}}}}
+        """;
 
     public HttpStatusCode GraphQLStatus { get; init; } = HttpStatusCode.OK;
 
@@ -139,9 +145,9 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
             uri.AbsolutePath.EndsWith("/repos", StringComparison.Ordinal)
                 ? Page(uri, RepositoryCount, response, Repository)
             : uri.AbsolutePath.EndsWith("/events/public", StringComparison.Ordinal)
-                ? Page(uri, EventCount, response, CreateEvent)
+                ? Page(uri, EventCount, response, Event)
             : uri.AbsolutePath.EndsWith("/events", StringComparison.Ordinal)
-                ? Page(uri, EventCount + PrivateEventCount, response, CreateEvent)
+                ? Page(uri, EventCount + PrivateEventCount, response, Event)
             : UserJson;
 
         response.Content = new StringContent(json, Encoding.UTF8, "application/json");

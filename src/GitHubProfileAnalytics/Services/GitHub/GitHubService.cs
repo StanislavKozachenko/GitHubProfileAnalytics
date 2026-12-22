@@ -7,12 +7,27 @@ namespace GitHubProfileAnalytics.Services.GitHub;
 
 public class GitHubService(IGitHubClient client) : IGitHubService
 {
-    private const string CommitContributionsQuery = """
+    private const string ContributionsQuery = """
         query($login: String!, $from: DateTime!, $to: DateTime!) {
           user(login: $login) {
             contributionsCollection(from: $from, to: $to) {
               totalCommitContributions
               commitContributionsByRepository(maxRepositories: 100) {
+                repository { isPrivate }
+                contributions { totalCount }
+              }
+              totalPullRequestContributions
+              pullRequestContributionsByRepository(maxRepositories: 100) {
+                repository { isPrivate }
+                contributions { totalCount }
+              }
+              totalPullRequestReviewContributions
+              pullRequestReviewContributionsByRepository(maxRepositories: 100) {
+                repository { isPrivate }
+                contributions { totalCount }
+              }
+              totalIssueContributions
+              issueContributionsByRepository(maxRepositories: 100) {
                 repository { isPrivate }
                 contributions { totalCount }
               }
@@ -43,7 +58,7 @@ public class GitHubService(IGitHubClient client) : IGitHubService
         );
     }
 
-    public async Task<int> GetCommitCountAsync(
+    public async Task<ContributionCounts> GetContributionCountsAsync(
         string username,
         DateTimeOffset from,
         DateTimeOffset to
@@ -54,7 +69,7 @@ public class GitHubService(IGitHubClient client) : IGitHubService
         string request = JsonSerializer.Serialize(
             new
             {
-                query = CommitContributionsQuery,
+                query = ContributionsQuery,
                 variables = new
                 {
                     login = username,
@@ -73,18 +88,17 @@ public class GitHubService(IGitHubClient client) : IGitHubService
             "application/json"
         );
 
-        CommitContributionsResponse? result =
-            JsonSerializer.Deserialize<CommitContributionsResponse>(
-                (string)response.HttpResponse.Body,
-                WebJson
-            );
+        ContributionsResponse? result = JsonSerializer.Deserialize<ContributionsResponse>(
+            (string)response.HttpResponse.Body,
+            WebJson
+        );
 
         // GraphQL reports its errors with the HTTP status 200.
         if (result?.Errors is [{ Type: "NOT_FOUND" }])
         {
             // The profile exists but is an organization or an app. GitHub credits
-            // commits only to users.
-            return 0;
+            // contributions only to users.
+            return ContributionCounts.None;
         }
 
         if (result?.Errors?.Any(e => e.Type is "RATE_LIMITED" or "RATE_LIMIT") == true)
@@ -103,14 +117,40 @@ public class GitHubService(IGitHubClient client) : IGitHubService
             );
         }
 
-        CommitContributionsResponse.Contributions contributions =
-            user.ContributionsCollection;
+        ContributionsResponse.Contributions contributions = user.ContributionsCollection;
 
-        // Private repositories can be listed only for the owner of the token. Their
-        // commits are left out like private events.
-        return contributions.TotalCommitContributions
-            - contributions
-                .CommitContributionsByRepository.Where(r => r.Repository.IsPrivate)
+        return new ContributionCounts(
+            CountPublic(
+                contributions.TotalCommitContributions,
+                contributions.CommitContributionsByRepository
+            ),
+            CountPublic(
+                contributions.TotalPullRequestContributions,
+                contributions.PullRequestContributionsByRepository
+            ),
+            CountPublic(
+                contributions.TotalPullRequestReviewContributions,
+                contributions.PullRequestReviewContributionsByRepository
+            ),
+            CountPublic(
+                contributions.TotalIssueContributions,
+                contributions.IssueContributionsByRepository
+            )
+        );
+    }
+
+    /// <summary>
+    /// Subtracts the contributions to private repositories, which GitHub lists only if
+    /// the token has access to them. They are left out like private events.
+    /// </summary>
+    private static int CountPublic(
+        int total,
+        IReadOnlyList<ContributionsResponse.RepositoryContributions> repositories
+    )
+    {
+        return total
+            - repositories
+                .Where(r => r.Repository.IsPrivate)
                 .Sum(r => r.Contributions.TotalCount);
     }
 }

@@ -12,17 +12,13 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     // GitHub, which then returns 30 items per request.
     private static readonly ApiOptions LargestPage = new() { PageSize = 100 };
 
-    // GitHub lists events of the past 30 days. Commits are counted over the same
+    // GitHub lists events of the past 30 days. Contributions are counted over the same
     // period, so that all activity metrics describe the same time.
     private const int ActivityDays = 30;
 
     // GitHub lists no more events than this. What happened before the oldest one of a
     // full list is not known.
     private const int MaxListedEvents = 300;
-
-    // GitHub also reports every label, assignment, merge and closing as an event of
-    // the pull request or issue.
-    private const string Opened = "opened";
 
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
@@ -86,9 +82,10 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
                 LargestPage
             );
 
-        // Push events do not say how many commits were pushed.
+        // Not counted from the events: a full list may cover only a few days, and push
+        // events do not say how many commits were pushed.
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        int commits = await gitHubService.GetCommitCountAsync(
+        ContributionCounts contributions = await gitHubService.GetContributionCountsAsync(
             username,
             now.AddDays(-ActivityDays),
             now
@@ -96,10 +93,10 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
 
         var activityMetrics = new ActivityMetrics(
             events.Count,
-            commits,
-            events.Count(e => e.Payload is PullRequestEventPayload { Action: Opened }),
-            events.Count(e => e.Type == "PullRequestReviewEvent"),
-            events.Count(e => e.Payload is IssueEventPayload { Action: Opened })
+            contributions.Commits,
+            contributions.PullRequests,
+            contributions.Reviews,
+            contributions.Issues
         );
 
         List<ContributionWeek> contributionGraph = CreateContributionGraph(events, now);
