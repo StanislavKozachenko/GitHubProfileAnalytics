@@ -79,6 +79,22 @@ public sealed class GitHubUsernameTests
 
     [Theory]
     [MemberData(nameof(UnsafeUsernames))]
+    public async Task GetPublicEventTimesSendsNothingToGitHubForUnsafeUsername(
+        string username
+    )
+    {
+        using var gitHub = new FakeGitHubApi();
+        var sut = new GitHubService(gitHub.CreateClient());
+
+        _ = await Assert.ThrowsAsync<InvalidGitHubUsernameException>(() =>
+            sut.GetPublicEventTimesAsync(username)
+        );
+
+        Assert.Empty(gitHub.Requests);
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsafeUsernames))]
     public async Task GetAnalyticsSendsNothingToGitHubForUnsafeUsername(string username)
     {
         using var gitHub = new FakeGitHubApi();
