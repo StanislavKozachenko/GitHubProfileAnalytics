@@ -6,7 +6,7 @@ using Octokit;
 
 namespace GitHubProfileAnalytics.Tests;
 
-public sealed class GitHubCommitCountTests
+public sealed class GitHubContributionCountsTests
 {
     private static readonly DateTimeOffset From = new(
         2026,
@@ -19,20 +19,20 @@ public sealed class GitHubCommitCountTests
     );
     private static readonly DateTimeOffset To = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private static async Task<int> GetCommitCountAsync(FakeGitHubApi gitHub)
+    private static async Task<ContributionCounts> GetContributionCountsAsync(
+        FakeGitHubApi gitHub
+    )
     {
         using (gitHub)
         {
-            return await new GitHubService(gitHub.CreateClient()).GetCommitCountAsync(
-                "octocat",
-                From,
-                To
-            );
+            return await new GitHubService(
+                gitHub.CreateClient()
+            ).GetContributionCountsAsync("octocat", From, To);
         }
     }
 
     [Fact]
-    public async Task CountsOnlyCommitsInPublicRepositories()
+    public async Task CountsOnlyContributionsToPublicRepositories()
     {
         var gitHub = new FakeGitHubApi
         {
@@ -44,11 +44,29 @@ public sealed class GitHubCommitCountTests
                     {"repository":{"isPrivate":false},"contributions":{"totalCount":7}},
                     {"repository":{"isPrivate":true},"contributions":{"totalCount":3}},
                     {"repository":{"isPrivate":true},"contributions":{"totalCount":2}}
+                  ],
+                  "totalPullRequestContributions":21,
+                  "pullRequestContributionsByRepository":[
+                    {"repository":{"isPrivate":false},"contributions":{"totalCount":20}},
+                    {"repository":{"isPrivate":true},"contributions":{"totalCount":1}}
+                  ],
+                  "totalPullRequestReviewContributions":9,
+                  "pullRequestReviewContributionsByRepository":[
+                    {"repository":{"isPrivate":true},"contributions":{"totalCount":5}},
+                    {"repository":{"isPrivate":false},"contributions":{"totalCount":4}}
+                  ],
+                  "totalIssueContributions":17,
+                  "issueContributionsByRepository":[
+                    {"repository":{"isPrivate":false},"contributions":{"totalCount":11}},
+                    {"repository":{"isPrivate":true},"contributions":{"totalCount":6}}
                   ]}}}}
                 """,
         };
 
-        Assert.Equal(7, await GetCommitCountAsync(gitHub));
+        Assert.Equal(
+            new ContributionCounts(7, 20, 4, 11),
+            await GetContributionCountsAsync(gitHub)
+        );
     }
 
     [Fact]
@@ -56,7 +74,7 @@ public sealed class GitHubCommitCountTests
     {
         var gitHub = new FakeGitHubApi();
 
-        _ = await GetCommitCountAsync(gitHub);
+        _ = await GetContributionCountsAsync(gitHub);
 
         Assert.Equal(["https://api.github.com/graphql"], gitHub.Requests);
         using JsonDocument request = JsonDocument.Parse(gitHub.GraphQLRequest!);
@@ -67,7 +85,7 @@ public sealed class GitHubCommitCountTests
     }
 
     [Fact]
-    public async Task OrganizationsAndAppsHaveNoCommits()
+    public async Task OrganizationsAndAppsHaveNoContributions()
     {
         var gitHub = new FakeGitHubApi
         {
@@ -77,7 +95,10 @@ public sealed class GitHubCommitCountTests
                 """,
         };
 
-        Assert.Equal(0, await GetCommitCountAsync(gitHub));
+        Assert.Equal(
+            new ContributionCounts(0, 0, 0, 0),
+            await GetContributionCountsAsync(gitHub)
+        );
     }
 
     [Fact]
@@ -93,7 +114,7 @@ public sealed class GitHubCommitCountTests
 
         RateLimitExceededException ex =
             await Assert.ThrowsAsync<RateLimitExceededException>(() =>
-                GetCommitCountAsync(gitHub)
+                GetContributionCountsAsync(gitHub)
             );
 
         Assert.InRange(
@@ -116,7 +137,7 @@ public sealed class GitHubCommitCountTests
     public async Task OtherGraphQLErrorsAreGitHubApiErrors(string body)
     {
         ApiException ex = await Assert.ThrowsAsync<ApiException>(() =>
-            GetCommitCountAsync(new FakeGitHubApi { GraphQLResponse = body })
+            GetContributionCountsAsync(new FakeGitHubApi { GraphQLResponse = body })
         );
 
         Assert.Contains("GraphQL", ex.Message);
@@ -133,7 +154,7 @@ public sealed class GitHubCommitCountTests
         };
 
         _ = await Assert.ThrowsAsync<AuthorizationException>(() =>
-            GetCommitCountAsync(gitHub)
+            GetContributionCountsAsync(gitHub)
         );
     }
 
@@ -143,7 +164,7 @@ public sealed class GitHubCommitCountTests
         using var gitHub = new FakeGitHubApi();
 
         _ = await Assert.ThrowsAsync<InvalidGitHubUsernameException>(() =>
-            new GitHubService(gitHub.CreateClient()).GetCommitCountAsync(
+            new GitHubService(gitHub.CreateClient()).GetContributionCountsAsync(
                 "../user",
                 From,
                 To
