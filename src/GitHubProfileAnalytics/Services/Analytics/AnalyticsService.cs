@@ -12,9 +12,14 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     // period, so that all activity metrics describe the same time.
     private const int ActivityDays = 30;
 
-    // GitHub lists no more events than this. What happened before the oldest one of a
-    // full list is not known.
-    private const int MaxListedEvents = 300;
+    // GitHub lists at most 300 events and often leaves a few of them out, so a list that
+    // was cut off can be shorter: 286 is the lowest number seen. What happened before the
+    // end of such a list is not known.
+    private const int FullEventList = 270;
+
+    // Enough to find out where a list ends although some of its last events are misdated,
+    // and few enough not to span many days if the user is not that active.
+    private const int LastEvents = 9;
 
     public async Task<GitHubAnalyticsDto> GetAnalyticsAsync(string username)
     {
@@ -76,9 +81,10 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
         // Not counted from the events: a full list may cover only a few days, and push
         // events do not say how many commits were pushed.
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset periodStart = now.AddDays(-ActivityDays);
         ContributionCounts contributions = await gitHubService.GetContributionCountsAsync(
             username,
-            now.AddDays(-ActivityDays),
+            periodStart,
             now
         );
 
@@ -90,7 +96,11 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
             contributions.Issues
         );
 
-        List<ContributionWeek> contributionGraph = CreateContributionGraph(events, now);
+        List<ContributionWeek> contributionGraph = CreateContributionGraph(
+            events,
+            periodStart,
+            now
+        );
 
         return new GitHubAnalyticsDto(
             profileMetrics,
@@ -101,30 +111,49 @@ public class AnalyticsService(IGitHubService gitHubService, IGitHubClient gitHub
     }
 
     /// <summary>
-    /// Counts the events of every week up to the current one, including the weeks
-    /// without events.
+    /// Counts the events of every week of the period, including the weeks without events.
+    /// Weeks before the end of a list that was cut off are left out.
     /// </summary>
     private static List<ContributionWeek> CreateContributionGraph(
         IReadOnlyList<DateTimeOffset> events,
+        DateTimeOffset periodStart,
         DateTimeOffset now
     )
     {
-        Dictionary<DateOnly, int> counts = events.CountBy(GetWeek).ToDictionary();
+        // GitHub counts contributions by whole days, so the first day is complete.
+        DateTime firstDay = periodStart.UtcDateTime.Date;
+        Dictionary<DateOnly, int> counts = events
+            .Where(time => time.UtcDateTime >= firstDay)
+            .CountBy(GetWeek)
+            .ToDictionary();
 
-        // Some events are a little older than the period.
-        List<DateOnly> weeks = [.. counts.Keys, GetWeek(now)];
-        if (events.Count < MaxListedEvents)
+        DateOnly firstWeek = GetWeek(periodStart);
+        if (
+            events.Count >= FullEventList
+            && GetEnd(events) is var end
+            && end > periodStart
+        )
         {
-            weeks.Add(GetWeek(now.AddDays(-ActivityDays)));
+            firstWeek = GetWeek(end);
         }
 
         List<ContributionWeek> graph = [];
-        for (DateOnly week = weeks.Min(); week <= weeks.Max(); week = week.AddDays(7))
+        for (DateOnly week = firstWeek; week <= GetWeek(now); week = week.AddDays(7))
         {
             graph.Add(new ContributionWeek(week, counts.GetValueOrDefault(week)));
         }
 
         return graph;
+    }
+
+    /// <summary>
+    /// Time the list of events, newest first, goes back to. This is not its oldest date:
+    /// GitHub gives some pull request events a date long before they happened, anywhere in
+    /// the list. The median of the last events ignores such dates.
+    /// </summary>
+    private static DateTimeOffset GetEnd(IReadOnlyList<DateTimeOffset> events)
+    {
+        return events.TakeLast(LastEvents).Order().ElementAt(LastEvents / 2);
     }
 
     /// <summary>Monday of the week in UTC.</summary>

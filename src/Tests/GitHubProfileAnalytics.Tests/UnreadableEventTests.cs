@@ -22,7 +22,7 @@ public sealed class UnreadableEventTests
         return await sut.GetAnalyticsAsync("octocat");
     }
 
-    private static object Event(string? createdAt, object? payload = null)
+    private static object Event(DateTimeOffset? createdAt, object? payload = null)
     {
         return new
         {
@@ -47,18 +47,15 @@ public sealed class UnreadableEventTests
             },
         };
 
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
         GitHubAnalyticsDto analytics = await GetAnalyticsAsync(
-            Event("2026-12-01T00:00:00Z", payload),
-            Event("2026-12-08T00:00:00Z")
+            Event(now, payload),
+            Event(now.AddDays(-7))
         );
 
         Assert.Equal(2, analytics.Activity.TotalEvents);
-        Assert.Equal(
-            1,
-            analytics
-                .ContributionGraph.Single(w => w.Week == new DateOnly(2026, 11, 30))
-                .Count
-        );
+        Assert.Equal(1, analytics.ContributionGraph[^1].Count);
         Assert.Equal(2, analytics.ContributionGraph.Sum(w => w.Count));
     }
 
@@ -67,7 +64,7 @@ public sealed class UnreadableEventTests
     {
         GitHubAnalyticsDto analytics = await GetAnalyticsAsync(
             Event(null),
-            Event("2026-12-08T00:00:00Z")
+            Event(DateTimeOffset.UtcNow)
         );
 
         Assert.Equal(1, analytics.Activity.TotalEvents);
