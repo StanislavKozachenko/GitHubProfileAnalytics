@@ -170,7 +170,7 @@ internal sealed class FakeGitHubApi : HttpMessageHandler
         {
             id = number.ToString(CultureInfo.InvariantCulture),
             type = "WatchEvent",
-            created_at = "2020-01-01T00:00:00Z",
+            created_at = DateTimeOffset.UtcNow.AddDays(-1),
         };
     }
 

@@ -395,34 +395,127 @@ public sealed class AnalyticsServiceTests
         Assert.Equal(WeekBefore(ThisMonday(), 0), graph[^1].Week);
     }
 
-    [Fact]
-    public async Task GraphIncludesEventsOlderThanThePeriod()
+    /// <summary>Week of the first day of the 30-day window.</summary>
+    private static DateOnly FirstWeek()
     {
-        DateTimeOffset monday = ThisMonday().AddDays(-49);
+        DateTime firstDay = DateTime.UtcNow.Date.AddDays(-30);
+        return DateOnly.FromDateTime(
+            firstDay.AddDays(-((int)firstDay.DayOfWeek + 6) % 7)
+        );
+    }
 
-        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([monday]);
+    [Fact]
+    public async Task OldStrayEventAddsNoWeeksToTheGraph()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        Assert.Equal((WeekBefore(monday, 0), 1), (graph[0].Week, graph[0].Count));
-        Assert.Equal(8, graph.Count);
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([
+            now,
+            now.AddYears(-5),
+            now,
+        ]);
+
+        Assert.Equal(FirstWeek(), graph[0].Week);
+        Assert.Equal(2, graph[^1].Count);
+        Assert.Equal(2, graph.Sum(w => w.Count));
     }
 
     [Theory]
-    [InlineData(299, false)]
-    [InlineData(300, true)]
-    public async Task GraphOfAFullEventListStartsWithItsOldestEvent(
-        int events,
-        bool startsWithOldest
-    )
+    [InlineData(286)]
+    [InlineData(299)]
+    [InlineData(300)]
+    public async Task GraphOfACutOffListStartsWhereTheListEnds(int events)
     {
         DateTimeOffset monday = ThisMonday().AddDays(-14);
+        DateTimeOffset[] times = [.. Enumerable.Repeat(monday, events)];
+        times[events / 2] = monday.AddYears(-5);
+        times[^2] = monday.AddDays(-10);
 
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync(times);
+
+        Assert.Equal(
+            [(WeekBefore(monday, 0), events - 2), (WeekBefore(monday, -1), 0)],
+            graph.Take(2).Select(w => (w.Week, w.Count))
+        );
+        Assert.Equal(3, graph.Count);
+    }
+
+    [Fact]
+    public async Task ManyMisdatedLastEventsDoNotMoveTheEndOfACutOffList()
+    {
+        DateTimeOffset monday = ThisMonday().AddDays(-7);
+        DateTimeOffset[] times = [.. Enumerable.Repeat(monday, 300)];
+        Array.Fill(times, monday.AddDays(-7), 296, 4);
+
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync(times);
+
+        Assert.Equal(WeekBefore(monday, 0), graph[0].Week);
+    }
+
+    [Fact]
+    public async Task FewNewerLastEventsDoNotHideTheWeekACutOffListEndsIn()
+    {
+        DateTimeOffset monday = ThisMonday().AddDays(-7);
+        DateTimeOffset[] times = [.. Enumerable.Repeat(monday, 300)];
+        Array.Fill(times, monday.AddHours(-1), 250, 50);
+        Array.Fill(times, monday, 295, 3);
+
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync(times);
+
+        Assert.Equal((WeekBefore(monday, 1), 47), (graph[0].Week, graph[0].Count));
+    }
+
+    [Theory]
+    [InlineData(269, true)]
+    [InlineData(270, false)]
+    public async Task OnlyAnAlmostFullListCountsAsCutOff(int events, bool coversPeriod)
+    {
         IReadOnlyList<ContributionWeek> graph = await GetGraphAsync(
-            Enumerable.Repeat(monday, events)
+            Enumerable.Repeat(ThisMonday(), events)
         );
 
-        Assert.Equal(startsWithOldest, graph[0].Week == WeekBefore(monday, 0));
-        Assert.Equal(startsWithOldest, graph.Count == 3);
-        Assert.Equal(0, graph[^1].Count);
-        Assert.Equal(events, graph.Sum(w => w.Count));
+        Assert.Equal(coversPeriod, graph[0].Week == FirstWeek());
+        Assert.Equal(coversPeriod, graph.Count > 1);
+        Assert.Equal(events, graph[^1].Count);
+    }
+
+    [Fact]
+    public async Task FullListReachingBeyondThePeriodAddsNoWeeks()
+    {
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync(
+            Enumerable.Repeat(DateTimeOffset.UtcNow.AddDays(-45), 300)
+        );
+
+        Assert.Equal(FirstWeek(), graph[0].Week);
+        Assert.All(graph, week => Assert.Equal(0, week.Count));
+    }
+
+    [Fact]
+    public async Task GraphCountsTheWholeFirstDayOfThePeriodButNothingBefore()
+    {
+        var firstDay = new DateTimeOffset(
+            DateTime.UtcNow.Date.AddDays(-30),
+            TimeSpan.Zero
+        );
+
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([
+            firstDay,
+            firstDay.AddTicks(-1),
+        ]);
+
+        Assert.Equal((FirstWeek(), 1), (graph[0].Week, graph[0].Count));
+        Assert.Equal(1, graph.Sum(w => w.Count));
+    }
+
+    [Fact]
+    public async Task GraphOfAnInactiveUserCoversOnlyThePeriod()
+    {
+        IReadOnlyList<ContributionWeek> graph = await GetGraphAsync([
+            DateTimeOffset.UtcNow.AddDays(-60),
+        ]);
+
+        Assert.Equal(FirstWeek(), graph[0].Week);
+        Assert.Equal(WeekBefore(ThisMonday(), 0), graph[^1].Week);
+        Assert.All(graph, week => Assert.Equal(0, week.Count));
     }
 }
