@@ -148,7 +148,10 @@ Version-specific notes:
 
 ## Tests
 
+From the root of the repository:
+
 ```bash
+cd src
 dotnet test
 ```
 
